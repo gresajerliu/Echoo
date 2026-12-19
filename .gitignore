@@ -1,0 +1,3 @@
+# Private runtime files — never commit them (Java 7: the key must not go to Git).
+backend/storage/
+backend/config.local.php

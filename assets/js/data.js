@@ -1,3 +1,9 @@
+/**
+ * ECHOO · assets/js/data.js — the original sample catalog.
+ * The page NO LONGER loads this file. It was converted once into
+ * backend/data/seed.json, which backend/install.php loads into MySQL as
+ * the demo data. Edit seed.json (not this file) to change the demo data.
+ */
 export const categories = [
   { id: 'computer-science', name: 'Computer Science', icon: 'bi-code-slash', count: 248 },
   { id: 'mathematics', name: 'Mathematics', icon: 'bi-infinity', count: 176 },

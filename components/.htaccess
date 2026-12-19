@@ -1,0 +1,15 @@
+# =====================================================================
+# ECHOO · components/.htaccess — components are not pages
+# ---------------------------------------------------------------------
+# WHAT:  Blocks direct browser requests to components/*.php.
+# WHY:   head.php, footer.php and noscript-catalog.php are pieces that
+#        index.php includes with require. Opened alone they would print a
+#        broken half-page. (Each file also exits with 404 if it is not
+#        included from a page — two locks, in case .htaccess is off.)
+# COURSE: Java 2 (components), Java 12 (protect files that are not pages).
+# CONNECTS TO: index.php requires these files from PHP, which .htaccess
+#        does not affect.
+# =====================================================================
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>

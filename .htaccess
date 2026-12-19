@@ -1,2 +1,31 @@
+# =====================================================================
+# ECHOO · .htaccess — Apache rules for the whole project folder
+# ---------------------------------------------------------------------
+# WHAT:  Opens index.php by default, hides folder listings, adds browser
+#        security headers, and hides hidden folders (.git, .vscode) and
+#        secret file types.
+# WHY:   When this folder sits in C:\xampp\htdocs, Apache would otherwise
+#        serve EVERY file in it — including .git (your whole code history)
+#        or a stray .sql/.log/.key file.
+# COURSE: Java 12 (hosting-demo/public/.htaccess: Options -Indexes,
+#        security headers, FilesMatch deny for .bak/.sql/.log/.ini/.env).
+# CONNECTS TO: backend/.htaccess blocks the private backend folder
+#        completely; api/ stays public because the website calls it.
+# =====================================================================
 DirectoryIndex index.php index.html
 Options -Indexes
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set X-Frame-Options "SAMEORIGIN"
+</IfModule>
+
+# Hidden folders/files such as .git, .vscode, .gitignore → 404
+RedirectMatch 404 "/\.(git|vscode|gitignore)(/|$)"
+
+<FilesMatch "\.(?:bak|sql|log|ini|env|key|config)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+</FilesMatch>

@@ -1,0 +1,22 @@
+# =====================================================================
+# ECHOO · backend/.htaccess — keep the private backend private
+# ---------------------------------------------------------------------
+# WHAT:  Blocks every direct browser request to the backend/ folder.
+# WHY:   This folder holds the database password (config.php), the AES
+#        encryption key, uploaded photos, logs and the SQL files. In the
+#        course these lived in C:\xampp\awd-private, OUTSIDE htdocs
+#        (Java 4–8). Echoo keeps them inside the project so it works as
+#        one folder, so Apache must refuse to serve them instead.
+# COURSE: Java 4 (private folder outside the web root), Java 12 (hosting:
+#        protect private files, deny .sql/.log/.key).
+# CONNECTS TO: Only PHP can read these files — api/index.php, api/image.php,
+#        api/health.php and api/install.php load them with require.
+#        Test it: http://localhost/Echoo/backend/config.php must give 403.
+# =====================================================================
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>
