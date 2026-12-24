@@ -7,7 +7,9 @@
  *          method   → GET (only reads) or POST (changes something)
  *          audience → who may call it:
  *                       public = everyone, also visitors
+ *                       guest  = only visitors (used by the site menu)
  *                       auth   = any logged-in student/admin
+ *                       buyer  = logged-in with the buyer role
  *                       seller = logged-in with the seller role
  *                       admin  = admins only
  *          handler  → the PHP function in lib/actions.php that does it
@@ -45,8 +47,12 @@ return [
     // ---- buying --------------------------------------------------------
     'book.view'         => ['method' => 'POST', 'audience' => 'auth',   'handler' => 'echoo_action_book_view',      'label' => 'Recently viewed',           'frontend' => 'opening #/book/<id>'],
     'favorite.toggle'   => ['method' => 'POST', 'audience' => 'auth',   'handler' => 'echoo_action_favorite_toggle','label' => 'Save to favorites',         'frontend' => 'heart buttons'],
-    'message.send'      => ['method' => 'POST', 'audience' => 'auth',   'handler' => 'echoo_action_message_send',   'label' => 'Send a message',            'frontend' => 'chat compose form'],
+    'order.create'      => ['method' => 'POST', 'audience' => 'auth',   'handler' => 'echoo_action_order_create',   'label' => 'Checkout (demo payment)',   'frontend' => 'checkout form #/checkout/<id>'],
+    'order.status'      => ['method' => 'POST', 'audience' => 'auth',   'handler' => 'echoo_action_order_status',   'label' => 'Complete / cancel an order','frontend' => 'My orders → buttons'],
     'report.create'     => ['method' => 'POST', 'audience' => 'auth',   'handler' => 'echoo_action_report_create',  'label' => 'Report a listing',          'frontend' => 'book page → Report'],
+
+    // ---- preferences (visitors too) -------------------------------------
+    'prefs.save'        => ['method' => 'POST', 'audience' => 'public', 'handler' => 'echoo_action_prefs_save',     'label' => 'Language + light/dark mode','frontend' => 'header EN/SQ switch + sun/moon button'],
 
     // ---- selling -------------------------------------------------------
     'book.save'         => ['method' => 'POST', 'audience' => 'seller', 'handler' => 'echoo_action_book_save',      'label' => 'Add / edit a listing',      'frontend' => 'seller add/edit form'],
@@ -60,4 +66,8 @@ return [
     'category.add'      => ['method' => 'POST', 'audience' => 'admin',  'handler' => 'echoo_action_category_add',   'label' => 'Add a subject',             'frontend' => 'admin → Subjects'],
     'category.edit'     => ['method' => 'POST', 'audience' => 'admin',  'handler' => 'echoo_action_category_edit',  'label' => 'Rename a subject',          'frontend' => 'admin → Subjects'],
     'category.delete'   => ['method' => 'POST', 'audience' => 'admin',  'handler' => 'echoo_action_category_delete','label' => 'Remove a subject',          'frontend' => 'admin → Subjects'],
+    'university.add'    => ['method' => 'POST', 'audience' => 'admin',  'handler' => 'echoo_action_university_add',    'label' => 'Add a university',           'frontend' => 'admin → Universities'],
+    'university.approve'=> ['method' => 'POST', 'audience' => 'admin',  'handler' => 'echoo_action_university_approve','label' => 'Keep a university a seller typed', 'frontend' => 'admin → Universities'],
+    'university.rename' => ['method' => 'POST', 'audience' => 'admin',  'handler' => 'echoo_action_university_rename', 'label' => 'Rename or merge a university','frontend' => 'admin → Universities'],
+    'university.delete' => ['method' => 'POST', 'audience' => 'admin',  'handler' => 'echoo_action_university_delete', 'label' => 'Remove a university',        'frontend' => 'admin → Universities'],
 ];

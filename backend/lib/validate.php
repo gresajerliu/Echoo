@@ -3,8 +3,8 @@
  * =====================================================================
  * ECHOO · backend/lib/validate.php — checking every form on the server
  * ---------------------------------------------------------------------
- * WHAT:  One function per form (register, login, book, profile, message,
- *        report, subject). Each one takes the raw input, trims it, checks
+ * WHAT:  One function per form (register, login, book, profile, checkout,
+ *        order status, preferences, report, subject). Each one takes the raw input, trims it, checks
  *        type, length, format and allowed values, and returns CLEAN data —
  *        or throws EchooValidationException with a message per field.
  * WHY:   The JavaScript checks in the browser are only for comfort: anyone
@@ -13,7 +13,9 @@
  *        functions never INSERT anything, so tests/qa.php can test them
  *        without a database.
  * COURSE: Java 9 (filter_var with FILTER_VALIDATE_EMAIL / INT / FLOAT and
- *        min_range/max_range options, whitelist with in_array(..., true),
+ *        min_range/max_range options, ADVANCED filters: filter_var_array
+ *        with one rule per field, FILTER_VALIDATE_REGEXP, FILTER_CALLBACK
+ *        for a Luhn card check, whitelist with in_array(..., true),
  *        Unicode name regex \p{L}, length limits in bytes/characters,
  *        filters.php returning ['data' => ..., 'errors' => ...]).
  * CONNECTS TO: actions.php calls these before every write.
@@ -107,12 +109,21 @@ function echoo_validate_login(array $in): array
     return ['email' => $email, 'password' => $password, 'remember' => ($in['remember'] ?? false) === true];
 }
 
+/** "  University   of Tirana " → "University of Tirana" (one space between words). */
+function echoo_clean_university(string $name): string
+{
+    return mb_check_encoding($name, 'UTF-8') ? trim(preg_replace('/\s+/u', ' ', $name) ?? '') : $name;
+}
+
 /** University / faculty / program — shared by register, profile and book forms. */
 function echoo_validate_study_fields(array $in, bool $required, array &$errors): array
 {
     $out = [];
     foreach (['university', 'faculty', 'program'] as $key) {
         $value = echoo_field($in, $key);
+        if ($key === 'university') {
+            $value = echoo_clean_university($value);
+        }
         if (($required && $value === '') || !echoo_len_ok($value, 0, 150)) {
             $errors[$key] = 'Please fill in all required fields and choose a valid subject, price, and condition.';
         }
@@ -207,22 +218,238 @@ function echoo_validate_profile(array $in): array
     return ['name' => $name, 'bio' => $bio, 'avatar' => ($avatar === '' ? null : $avatar)] + $study;
 }
 
-/** Chat message. */
-function echoo_validate_message(array $in): array
+/* =====================================================================
+ * CHECKOUT — the payment page (Java 9 "advanced filters")
+ * ===================================================================== */
+
+/** Where buyer and seller can meet. Keys are stored, labels are translated. */
+const ECHOO_PICKUP_POINTS = [
+    'library' => 'University library, main entrance',
+    'cafe'    => 'Student centre café',
+    'faculty' => 'Front desk of the seller’s faculty',
+];
+
+/** Delivery to a home address costs a flat fee; pickup is free. */
+const ECHOO_DELIVERY_FEE = 3.00;
+
+/**
+ * DEMO payment cards (the same numbers payment providers publish for tests).
+ * Only these are accepted, so nobody is tempted to type a real card:
+ *   'ok'                 → the payment goes through
+ *   'declined'           → EchooPaymentException (HTTP 402)
+ *   'insufficient_funds' → EchooPaymentException (HTTP 402)
+ */
+const ECHOO_DEMO_CARDS = [
+    '4242424242424242' => 'ok',                  // Visa
+    '5555555555554444' => 'ok',                  // Mastercard
+    '378282246310005'  => 'ok',                  // American Express
+    '4000000000000002' => 'declined',
+    '4000000000009995' => 'insufficient_funds',
+];
+
+/**
+ * Luhn check — the checksum every real card number has. Used as a
+ * FILTER_CALLBACK, so it returns the clean digits or false.
+ * "4242 4242 4242 4242" → "4242424242424242"
+ */
+function echoo_filter_card_number(mixed $value): string|false
 {
-    $text = echoo_field($in, 'text');
-    $to = echoo_field($in, 'to');
-    $book = echoo_field($in, 'bookId');
-    $thread = echoo_field($in, 'thread');
+    if (!is_string($value)) {
+        return false;
+    }
+    $digits = preg_replace('/[\s-]/', '', $value) ?? '';
+    if (!preg_match('/^\d{12,19}$/', $digits)) {
+        return false;
+    }
+    $sum = 0;
+    $double = false;
+    for ($i = strlen($digits) - 1; $i >= 0; $i--) {
+        $n = (int)$digits[$i];
+        if ($double) {
+            $n *= 2;
+            if ($n > 9) {
+                $n -= 9;
+            }
+        }
+        $sum += $n;
+        $double = !$double;
+    }
+    return $sum % 10 === 0 ? $digits : false;
+}
+
+/** Card brand from the first digits (only the brand + last 4 are stored). */
+function echoo_card_brand(string $digits): string
+{
+    return match (true) {
+        (bool)preg_match('/^4/', $digits)                          => 'Visa',
+        (bool)preg_match('/^(5[1-5]|2(2[2-9]|[3-6]\d|7[01]|720))/', $digits) => 'Mastercard',
+        (bool)preg_match('/^3[47]/', $digits)                      => 'American Express',
+        default                                                    => 'Card',
+    };
+}
+
+/** FILTER_CALLBACK helper: trimmed text of $min..$max characters, else false. */
+function echoo_filter_text(int $min, int $max): callable
+{
+    return static function (mixed $value) use ($min, $max): string|false {
+        if (!is_string($value)) {
+            return false;
+        }
+        $value = trim(preg_replace('/\s+/u', ' ', $value) ?? '');
+        return echoo_len_ok($value, $min, $max) ? $value : false;
+    };
+}
+
+/**
+ * Language + theme from the header switches, and the cookie banner's answer
+ * ('all' or 'essential'). Unknown values are ignored; at least one is needed.
+ */
+function echoo_validate_prefs(array $in): array
+{
+    $lang = filter_var(echoo_field($in, 'lang'), FILTER_VALIDATE_REGEXP, ['options' => ['regexp' => '/^(en|sq)$/']]);
+    $theme = filter_var(echoo_field($in, 'theme'), FILTER_VALIDATE_REGEXP, ['options' => ['regexp' => '/^(light|dark|system)$/']]);
+    $cookies = filter_var(echoo_field($in, 'cookies'), FILTER_VALIDATE_REGEXP, ['options' => ['regexp' => '/^(all|essential)$/']]);
+    if ($lang === false && $theme === false && $cookies === false) {
+        throw new EchooValidationException(['lang' => 'Choose English or Albanian, and a light or dark look.']);
+    }
+    return [
+        'lang'    => $lang === false ? null : $lang,
+        'theme'   => $theme === false ? null : $theme,
+        'cookies' => $cookies === false ? null : $cookies,
+    ];
+}
+
+/**
+ * The checkout form. ONE filter_var_array() call checks every field with
+ * its own rule (Java 9 advanced filters):
+ *   FILTER_VALIDATE_REGEXP  → ids, phone, postcode, CVC, choices
+ *   FILTER_VALIDATE_EMAIL   → email
+ *   FILTER_VALIDATE_INT     → expiry month 1–12, year this year … +15
+ *   FILTER_CALLBACK         → names, address (length + Unicode), card
+ *                             number (Luhn checksum)
+ * Then the rules that depend on each other (card fields only for card
+ * payments, address only for delivery, expiry not in the past).
+ * Returns clean data; the full card number and CVC are returned only so
+ * order.create can check the demo card — they are never stored.
+ */
+function echoo_validate_checkout(array $in): array
+{
+    $keys = ['bookId', 'name', 'email', 'phone', 'fulfillment', 'pickupPoint', 'address', 'city',
+        'postcode', 'note', 'method', 'cardName', 'cardNumber', 'expMonth', 'expYear', 'cvc'];
+    $raw = [];
+    foreach ($keys as $key) {
+        $raw[$key] = echoo_field($in, $key);     // arrays / objects become ''
+    }
+    // "07" → "7" (FILTER_VALIDATE_INT refuses leading zeros), "28" → "2028".
+    $raw['expMonth'] = ltrim($raw['expMonth'], '0');
+    if (preg_match('/^\d{2}$/', $raw['expYear'])) {
+        $raw['expYear'] = '20' . $raw['expYear'];
+    }
+    $year = (int)date('Y');
+    $regexp = static fn(string $pattern): array => ['filter' => FILTER_VALIDATE_REGEXP, 'options' => ['regexp' => $pattern]];
+
+    $clean = filter_var_array($raw, [
+        'bookId'      => $regexp('/^[a-z]-[a-z0-9-]{1,36}$/'),
+        'name'        => ['filter' => FILTER_CALLBACK, 'options' => static fn($v) => is_string($v) && echoo_valid_person_name(trim($v)) ? trim($v) : false],
+        'email'       => ['filter' => FILTER_VALIDATE_EMAIL],
+        'phone'       => $regexp('/^\+?[0-9][0-9 ()-]{6,18}[0-9]$/'),
+        'fulfillment' => $regexp('/^(pickup|delivery)$/'),
+        'pickupPoint' => $regexp('/^(' . implode('|', array_keys(ECHOO_PICKUP_POINTS)) . ')$/'),
+        'address'     => ['filter' => FILTER_CALLBACK, 'options' => echoo_filter_text(5, 160)],
+        'city'        => ['filter' => FILTER_CALLBACK, 'options' => echoo_filter_text(2, 80)],
+        'postcode'    => $regexp('/^\d{4,5}$/'),
+        'note'        => ['filter' => FILTER_CALLBACK, 'options' => echoo_filter_text(0, 300)],
+        'method'      => $regexp('/^(card|cash)$/'),
+        'cardName'    => ['filter' => FILTER_CALLBACK, 'options' => static fn($v) => is_string($v) && echoo_valid_person_name(trim($v)) ? trim($v) : false],
+        'cardNumber'  => ['filter' => FILTER_CALLBACK, 'options' => 'echoo_filter_card_number'],
+        'expMonth'    => ['filter' => FILTER_VALIDATE_INT, 'options' => ['min_range' => 1, 'max_range' => 12]],
+        'expYear'     => ['filter' => FILTER_VALIDATE_INT, 'options' => ['min_range' => $year, 'max_range' => $year + 15]],
+        'cvc'         => $regexp('/^\d{3,4}$/'),
+    ]);
+
     $errors = [];
-    if (!echoo_len_ok($text, 1, 2000)) { $errors['message'] = 'Messages can be 1–2000 characters long.'; }
-    if (!preg_match('/^[a-z]-[a-z0-9-]{1,36}$/', $to)) { $errors['to'] = 'Choose who to write to.'; }
-    if ($book !== '' && !preg_match('/^[a-z]-[a-z0-9-]{1,36}$/', $book)) { $book = ''; }
-    if ($thread !== '' && !preg_match('/^[a-z]-[a-z0-9-]{1,36}$/', $thread)) { $thread = ''; }
+    $need = static function (string $key, string $message) use (&$errors, $clean): void {
+        if (!isset($clean[$key]) || $clean[$key] === false || $clean[$key] === null) {
+            $errors[$key] = $message;
+        }
+    };
+    $need('bookId', 'That listing no longer exists.');
+    $need('name', 'Please enter your full name (letters only, 2–100 characters).');
+    $need('email', 'Please enter a valid email address.');
+    $need('phone', 'Please enter a phone number we can pass to the seller, e.g. +383 44 123 456.');
+    $need('fulfillment', 'Choose pickup on campus or delivery.');
+    $need('method', 'Choose how you would like to pay.');
+    if (strlen((string)($clean['email'] ?? '')) > 150) {
+        $errors['email'] = 'Please enter a valid email address.';
+    }
+
+    $delivery = ($clean['fulfillment'] ?? '') === 'delivery';
+    if ($delivery) {
+        $need('address', 'Please enter the street and number for delivery.');
+        $need('city', 'Please enter your city.');
+        $need('postcode', 'Please enter a 4- or 5-digit postcode.');
+    } else {
+        $need('pickupPoint', 'Choose where you would like to pick up the book.');
+    }
+    if (($clean['note'] ?? '') === false) {
+        $errors['note'] = 'Notes for the seller can be up to 300 characters.';
+    }
+
+    $card = ($clean['method'] ?? '') === 'card';
+    if ($card) {
+        $need('cardName', 'Please enter the name shown on the card.');
+        $need('cardNumber', 'That card number is not valid. Check the digits.');
+        $need('expMonth', 'Check the expiry date (MM / YY).');
+        $need('expYear', 'Check the expiry date (MM / YY).');
+        $need('cvc', 'The security code has 3 or 4 digits.');
+        // Expiry: the card works until the LAST day of its month (Java 3 dates).
+        if (!isset($errors['expMonth']) && !isset($errors['expYear'])) {
+            $end = (new DateTimeImmutable(sprintf('%04d-%02d-01', $clean['expYear'], $clean['expMonth'])))->modify('last day of this month 23:59:59');
+            if ($end < new DateTimeImmutable('now')) {
+                $errors['expMonth'] = 'This card has expired.';
+            }
+        }
+        if (!isset($errors['cardNumber']) && !isset($errors['cvc'])) {
+            $amex = echoo_card_brand((string)$clean['cardNumber']) === 'American Express';
+            if (strlen((string)$clean['cvc']) !== ($amex ? 4 : 3)) {
+                $errors['cvc'] = $amex ? 'American Express cards have a 4-digit security code.' : 'The security code has 3 digits.';
+            }
+        }
+    }
+
     if ($errors) {
         throw new EchooValidationException($errors);
     }
-    return ['text' => $text, 'to' => $to, 'bookId' => $book ?: null, 'thread' => $thread ?: null];
+    return [
+        'bookId'      => $clean['bookId'],
+        'name'        => $clean['name'],
+        'email'       => strtolower((string)$clean['email']),
+        'phone'       => preg_replace('/\s+/', ' ', (string)$clean['phone']),
+        'fulfillment' => $delivery ? 'delivery' : 'pickup',
+        'pickupPoint' => $delivery ? null : $clean['pickupPoint'],
+        'address'     => $delivery ? $clean['address'] : '',
+        'city'        => $delivery ? $clean['city'] : '',
+        'postcode'    => $delivery ? $clean['postcode'] : '',
+        'note'        => (string)($clean['note'] ?: ''),
+        'method'      => $card ? 'card' : 'cash',
+        'cardName'    => $card ? $clean['cardName'] : null,
+        'cardNumber'  => $card ? $clean['cardNumber'] : null,
+        'cvc'         => $card ? $clean['cvc'] : null,
+    ];
+}
+
+/** Order status changes from the "My orders" page. */
+function echoo_validate_order_status(array $in): array
+{
+    $id = filter_var(echoo_field($in, 'id'), FILTER_VALIDATE_REGEXP, ['options' => ['regexp' => '/^o-[a-z0-9-]{1,36}$/']]);
+    $status = filter_var(echoo_field($in, 'status'), FILTER_VALIDATE_REGEXP, ['options' => ['regexp' => '/^(Completed|Cancelled)$/']]);
+    if ($id === false) {
+        throw new EchooHttpException(404, 'That order no longer exists.');
+    }
+    if ($status === false) {
+        throw new EchooValidationException(['status' => 'Choose Completed or Cancelled.']);
+    }
+    return ['id' => $id, 'status' => $status];
 }
 
 /** "Report this listing". */
@@ -243,6 +470,26 @@ function echoo_validate_category_name(array $in): string
         throw new EchooValidationException(['name' => 'Subject names need 2–80 characters, including a letter or number.']);
     }
     return $name;
+}
+
+/** admin.php → Universities: the name to add, or the new name when renaming. */
+function echoo_validate_university_name(array $in): string
+{
+    $name = echoo_clean_university(echoo_field($in, 'name'));
+    if (!echoo_len_ok($name, 2, 150) || !preg_match('/[\p{L}\p{N}]/u', $name)) {
+        throw new EchooValidationException(['name' => 'University names need 2–150 characters, including a letter or number.']);
+    }
+    return $name;
+}
+
+/** The id of a row on the universities list (a whole number from a form). */
+function echoo_validate_university_id(array $in): int
+{
+    $id = filter_var(echoo_field($in, 'id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($id === false) {
+        throw new EchooHttpException(404, 'That university is no longer on the list.');
+    }
+    return $id;
 }
 
 /**

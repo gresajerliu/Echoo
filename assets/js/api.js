@@ -15,9 +15,12 @@
  * COURSE: Java 8 (CSRF token on every POST, session cookie),
  *        Java 12 (reading HTTP status codes: 401, 403, 422, 500, 503).
  * CONNECTS TO: api/index.php (the router), store.js (loadState),
- *        main.js (act() wraps apiPost for every button and form).
+ *        main.js (act() wraps apiPost for every button and form),
+ *        i18n.js (the fallback messages below are translated too).
  * =====================================================================
  */
+
+import { t } from './i18n.js?v=20261230';
 
 const ENDPOINT = 'api/index.php';
 let csrfToken = '';
@@ -27,7 +30,7 @@ export class ApiError extends Error {
   constructor(status, message, errors = {}, state = null) {
     super(message);
     this.status = status;   // e.g. 401, 403, 422, 500, 0 = no connection
-    this.errors = errors;   // { fieldName: 'message' } for 422
+    this.errors = errors;   // { fieldName: 'message' } for 422 (and 402: card declined)
     this.state = state;     // fresh state sent with 401/403, if any
   }
 }
@@ -52,7 +55,7 @@ async function request(action, method, body, query = {}) {
     });
   } catch {
     // Network down, Apache stopped, or index.php opened as file://
-    throw new ApiError(0, 'Echoo could not reach its server. Is Apache running?');
+    throw new ApiError(0, t('Echoo could not reach its server. Is Apache running?'));
   }
 
   let payload;
@@ -60,12 +63,12 @@ async function request(action, method, body, query = {}) {
     payload = await response.json();
   } catch {
     // PHP not running (Apache served the .php source) or a fatal error page.
-    throw new ApiError(response.status || 0, 'The Echoo server sent an unexpected answer. Is PHP running in XAMPP?');
+    throw new ApiError(response.status || 0, t('The Echoo server sent an unexpected answer. Is PHP running in XAMPP?'));
   }
 
   if (payload?.state?.csrf) csrfToken = payload.state.csrf;
   if (!response.ok || payload.ok === false) {
-    throw new ApiError(response.status, payload.error || 'Something went wrong.', payload.errors || {}, payload.state || null);
+    throw new ApiError(response.status, payload.error || t('Something went wrong.'), payload.errors || {}, payload.state || null);
   }
   return payload;
 }

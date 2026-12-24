@@ -10,6 +10,8 @@
  *            (IntersectionObserver), cards inside them come in one by one
  *          * numbers in the stats strip count up from 0
  *          * the header gets a soft shadow once you scroll
+ *        cookieRain() — cookies fall down the screen when the visitor
+ *          accepts cookies in the banner (main.js)
  * WHY:   Motion makes the page feel smooth, but it must never hide
  *        content: if this file fails, html never gets .motion-ready and
  *        everything stays visible. People who ask their system for
@@ -51,6 +53,37 @@ function countUp(element) {
     if (t < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
+}
+
+/**
+ * A thank-you for accepting cookies: drawn cookies (pure CSS, no images)
+ * tumble down the screen and fade out, then the layer removes itself.
+ * Each cookie gets its own spot, size, speed, spin and sideways drift;
+ * every third one has a bite taken out. Skipped for reduced motion.
+ */
+export function cookieRain() {
+  if (reduced) return;
+  const layer = document.createElement('div');
+  layer.className = 'cookie-rain';
+  layer.setAttribute('aria-hidden', 'true');
+  const count = Math.max(14, Math.min(44, Math.round(window.innerWidth / 32)));
+  let longest = 0;
+  for (let i = 0; i < count; i++) {
+    const cookie = document.createElement('i');
+    const fall = 2.4 + Math.random() * 1.8;
+    const delay = Math.random() * 1.4;
+    longest = Math.max(longest, fall + delay);
+    cookie.className = `falling-cookie${i % 3 === 0 ? ' is-bitten' : ''}`;
+    cookie.style.setProperty('--x', `${(Math.random() * 100).toFixed(2)}vw`);
+    cookie.style.setProperty('--size', `${Math.round(26 + Math.random() * 34)}px`);
+    cookie.style.setProperty('--spin', `${Math.round(Math.random() * 720 - 360)}deg`);
+    cookie.style.setProperty('--drift', `${Math.round(Math.random() * 90 - 45)}px`);
+    cookie.style.setProperty('--fall', `${fall.toFixed(2)}s`);
+    cookie.style.setProperty('--delay', `${delay.toFixed(2)}s`);
+    layer.append(cookie);
+  }
+  document.body.append(layer);
+  setTimeout(() => layer.remove(), (longest + 0.4) * 1000);
 }
 
 export function enhance(app, path) {

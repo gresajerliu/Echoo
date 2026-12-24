@@ -58,7 +58,11 @@ function http(string $method, string $url, ?array $json = null, array $headers =
         if (preg_match('#^HTTP/\S+\s+(\d{3})#', $h, $m)) {
             $status = (int)$m[1];
         } elseif (preg_match('/^Set-Cookie:\s*([^=]+)=([^;]*)/i', $h, $m)) {
-            $cookies[$m[1]] = $m[2];
+            if ($m[2] === '' || $m[2] === 'deleted') {
+                unset($cookies[$m[1]]);              // PHP deletes a cookie by sending "deleted" + a past date
+            } else {
+                $cookies[$m[1]] = $m[2];
+            }
         }
     }
     return [$status, json_decode((string)$body, true)];
@@ -86,6 +90,22 @@ $api = $base . 'api/index.php?action=';
                                                                  expect('search in MySQL', 200, $s);
 [$s, $state] = http('GET', $api . 'state');                     expect('state for a visitor', 200, $s);
 $csrf = (string)($state['state']['csrf'] ?? '');
+[$s] = http('POST', $api . 'message.send', ['text' => 'hi'], ['X-CSRF-Token' => $csrf]);
+                                                                 expect('chat is gone (message.send)', 404, $s);
+// Java 7 cookies + consent: before the banner is answered, choices live in the session only.
+expect('cookie banner not answered yet', 1, (int)(array_key_exists('cookies', $state['state'] ?? []) && $state['state']['cookies'] === null));
+[$s, $r] = http('POST', $api . 'prefs.save', ['lang' => 'sq', 'theme' => 'dark'], ['X-CSRF-Token' => $csrf]);
+                                                                 expect('visitor saves language + theme', 200, $s);
+expect('no consent → no language cookie, kept in the session', 1, (int)(!isset($cookies['echoo_lang']) && ($r['state']['lang'] ?? '') === 'sq'));
+[$s, $r] = http('POST', $api . 'prefs.save', ['cookies' => 'all'], ['X-CSRF-Token' => $csrf]);
+expect('accept cookies → consent + language cookies set', 1, (int)($s === 200 && ($cookies['echoo_cookies'] ?? '') === 'all' && ($cookies['echoo_lang'] ?? '') === 'sq' && ($r['state']['cookies'] ?? '') === 'all'));
+[$s, $r] = http('POST', $api . 'prefs.save', ['cookies' => 'essential'], ['X-CSRF-Token' => $csrf]);
+expect('only essentials → language cookie deleted, still Albanian', 1, (int)($s === 200 && !isset($cookies['echoo_lang']) && ($cookies['echoo_cookies'] ?? '') === 'essential' && ($r['state']['lang'] ?? '') === 'sq'));
+[$s] = http('POST', $api . 'prefs.save', ['cookies' => 'everything'], ['X-CSRF-Token' => $csrf]);
+                                                                 expect('unknown cookie choice', 422, $s);
+[$s] = http('POST', $api . 'prefs.save', ['lang' => 'en', 'theme' => 'system'], ['X-CSRF-Token' => $csrf]);
+                                                                 expect('back to English', 200, $s);
+[$s] = http('GET', $base . 'api/receipt.php?ref=ECH-DEMO2025');  expect('receipt for a visitor', 401, $s);
 [$s] = http('POST', $api . 'auth.login', ['email' => 'leon@student.echoo', 'password' => 'echoo123']);
                                                                  expect('POST without CSRF token', 403, $s);
 [$s] = http('POST', $api . 'favorite.toggle', ['id' => 'b-001'], ['X-CSRF-Token' => $csrf]);
@@ -95,8 +115,27 @@ $csrf = (string)($state['state']['csrf'] ?? '');
 [$s, $r] = http('POST', $api . 'auth.login', ['email' => 'leon@student.echoo', 'password' => 'echoo123'], ['X-CSRF-Token' => $csrf]);
                                                                  expect('correct login', 200, $s);
 $csrf = (string)($r['state']['csrf'] ?? '');
+
+// Checkout — nothing below creates an order: every attempt is refused.
+$books = $r['state']['books'] ?? [];
+$other = array_values(array_filter($books, fn($b) => $b['status'] === 'Available' && $b['sellerId'] !== 'u-leon'))[0]['id'] ?? 'b-001';
+$own = array_values(array_filter($books, fn($b) => $b['status'] === 'Available' && $b['sellerId'] === 'u-leon'))[0]['id'] ?? null;
+$card = ['name' => 'Leon Hoxha', 'email' => 'leon@student.echoo', 'phone' => '+383 44 123 456', 'fulfillment' => 'pickup',
+    'pickupPoint' => 'library', 'method' => 'card', 'cardName' => 'Leon Hoxha', 'expMonth' => '12', 'expYear' => (string)((int)date('Y') + 2), 'cvc' => '123'];
+[$s, $r2] = http('POST', $api . 'order.create', ['bookId' => $other, 'cardNumber' => '4000 0000 0000 0002'] + $card, ['X-CSRF-Token' => $csrf]);
+                                                                 expect('declined test card → 402', 402, $s);
+[$s] = http('POST', $api . 'order.create', ['bookId' => $other, 'cardNumber' => '4242 4242 4242 4241'] + $card, ['X-CSRF-Token' => $csrf]);
+                                                                 expect('mistyped card (Luhn) → 422', 422, $s);
+if ($own !== null) {
+    [$s] = http('POST', $api . 'order.create', ['bookId' => $own, 'cardNumber' => '4242 4242 4242 4242'] + $card, ['X-CSRF-Token' => $csrf]);
+                                                                 expect('buying your own listing → 409', 409, $s);
+}
+[$s] = http('GET', $base . 'api/receipt.php?ref=ECH-ZZZZZZZZ');  expect('receipt of an unknown order', 404, $s);
+
 [$s] = http('POST', $api . 'admin.user.delete', ['id' => 'u-arta'], ['X-CSRF-Token' => $csrf]);
                                                                  expect('buyer → admin action', 403, $s);
+[$s] = http('POST', $api . 'university.add', ['name' => 'Hacker University'], ['X-CSRF-Token' => $csrf]);
+                                                                 expect('buyer → add a university', 403, $s);
 [$s] = http('GET', $api . 'admin.audit');                       expect('buyer → admin history', 403, $s);
 [$s] = http('GET', $base . 'admin.php');                        expect('buyer → admin.php', 403, $s);
 [$s] = http('POST', $api . 'auth.logout', [], ['X-CSRF-Token' => $csrf]);

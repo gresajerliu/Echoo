@@ -1,4 +1,5 @@
 Welcome to Echoo — every book has another story.
-Meet sellers in public places on campus, such as the main library.
-Check the condition photos before you agree on a price.
+Checkout is a demo: use the test card 4242 4242 4242 4242, never a real card.
+Pick up your books in public places on campus, such as the main library.
+Check the condition photos before you buy.
 New subjects can be requested from the Echoo admin team.

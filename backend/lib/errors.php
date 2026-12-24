@@ -3,9 +3,10 @@
  * =====================================================================
  * ECHOO · backend/lib/errors.php — exceptions, error handlers, logging
  * ---------------------------------------------------------------------
- * WHAT:  1) Two exception classes the API throws on purpose:
+ * WHAT:  1) Three exception classes the API throws on purpose:
  *           EchooHttpException       → "403 you can't do that", "404 ..."
  *           EchooValidationException → 422 with one message per form field
+ *           EchooPaymentException    → 402 the demo card was declined
  *        2) set_error_handler: turns PHP warnings into exceptions so they
  *           can't be silently ignored.
  *        3) set_exception_handler: last safety net — answers with a calm
@@ -57,6 +58,27 @@ class EchooValidationException extends EchooHttpException
     public function errors(): array
     {
         return $this->errors;
+    }
+}
+
+/**
+ * The (demo) payment was refused — HTTP 402 "Payment Required".
+ * Thrown by echoo_charge_demo_card() for the "declined" test cards.
+ * api/index.php has its own catch block for it, so a refused card is
+ * logged under context "payment" (metadata only, never the card number)
+ * and the checkout page can show the reason next to the card field.
+ */
+class EchooPaymentException extends EchooHttpException
+{
+    public function __construct(string $publicMessage, private string $reason = 'card_declined')
+    {
+        parent::__construct(402, $publicMessage);
+    }
+
+    /** Short machine-readable reason, e.g. "card_declined" or "insufficient_funds". */
+    public function reason(): string
+    {
+        return $this->reason;
     }
 }
 

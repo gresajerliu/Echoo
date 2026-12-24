@@ -8,8 +8,10 @@
  *        2. If the database is empty, loads the demo catalog from
  *           data/seed.json (the same books/students as the old data.js),
  *           giving each demo account a password_hash() of 'echoo123'.
- *        3. Creates the AES-256 key for message encryption (once).
- *        4. Creates the private storage folders (uploads, logs, keys).
+ *        3. Creates the AES-256 key that encrypts the buyers' contact
+ *           details in orders (once, never overwritten).
+ *        4. Creates the private storage folders (uploads, logs, keys,
+ *           receipts).
  *        Running it again is safe: it never deletes data unless you pass
  *        --reset (CLI only), which drops and rebuilds the demo database.
  * WHY:   Instead of importing five SQL files by hand in phpMyAdmin and
@@ -65,12 +67,12 @@ function echoo_install(bool $reset = false): array
     }
 
     // Private folders (Java 4).
-    foreach (['uploads', 'logs', 'keys'] as $folder) {
+    foreach (['uploads', 'logs', 'keys', 'receipts'] as $folder) {
         if (!echoo_ensure_dir(echoo_storage_path($folder))) {
             throw new RuntimeException("Could not create storage/{$folder}.");
         }
     }
-    $log[] = 'Private folders ready: backend/storage/uploads, logs, keys';
+    $log[] = 'Private folders ready: backend/storage/uploads, logs, keys, receipts';
 
     $server = echoo_db_server();
     if ($reset) {
@@ -94,7 +96,7 @@ function echoo_install(bool $reset = false): array
         $log[] = "Imported sql/{$file}";
     }
 
-    // Encryption key (Java 7) — before the seed, because messages are encrypted.
+    // Encryption key (Java 7) — before the seed, because order contacts are encrypted.
     $log[] = echoo_generate_key() ? 'Created AES-256 key: backend/storage/keys/echoo-aes.key'
                                   : 'AES key already exists (kept, never overwritten)';
 
@@ -141,13 +143,24 @@ function echoo_seed(PDO $db, string $demoPassword): array
                 $b['university'], $b['faculty'], $b['program'], $b['course'], $b['level'] ?? null,
                 $b['date'], $b['cover'], $b['featured'] ? 1 : 0]);
         }
+        // trg_books_ai_university put the demo books' universities on the list
+        // as "new"; they are the starting list, so they count as checked.
+        $db->exec('UPDATE universities SET reviewed = 1, added_by = NULL');
 
+        // Demo orders. Title and price are copied from the book (like order.create);
+        // the contact details are encrypted (Java 7). trg_orders_ai runs too.
+        $books = array_column($seed['books'], null, 'id');
         $stmt = $db->prepare(
-            'INSERT INTO messages (id, thread_id, from_id, to_id, book_id, body_encrypted, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO orders (id, reference, book_id, buyer_id, seller_id, book_title, book_price, shipping_fee, total,
+                payment_method, card_brand, card_last4, fulfillment, pickup_point, contact_encrypted, status, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        foreach ($seed['messages'] as $m) {
-            $stmt->execute([$m['id'], $m['thread'], $m['from'], $m['to'], $m['bookId'],
-                echoo_encrypt($m['text']), echoo_iso_to_mysql($m['time'])]);
+        foreach ($seed['orders'] ?? [] as $o) {
+            $book = $books[$o['bookId']];
+            $stmt->execute([$o['id'], $o['reference'], $o['bookId'], $o['buyerId'], $o['sellerId'], $book['title'],
+                $book['price'], $book['price'], $o['method'], $o['cardBrand'], $o['cardLast4'], $o['fulfillment'],
+                $o['pickupPoint'], echoo_encrypt(json_encode($o['contact'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)),
+                $o['status'], echoo_iso_to_mysql($o['time'])]);
         }
 
         $fav = $db->prepare('INSERT INTO favorites (user_id, book_id) VALUES (?, ?)');
@@ -169,8 +182,8 @@ function echoo_seed(PDO $db, string $demoPassword): array
         throw $e;
     }
     return [
-        sprintf('Loaded demo data: %d subjects, %d students, %d books, %d messages (encrypted)',
-            count($seed['categories']), count($seed['users']), count($seed['books']), count($seed['messages'])),
+        sprintf('Loaded demo data: %d subjects, %d students, %d books, %d order(s) (contact details encrypted)',
+            count($seed['categories']), count($seed['users']), count($seed['books']), count($seed['orders'] ?? [])),
         "Demo logins: leon@student.echoo (buyer), arta@student.echoo (seller), admin@echoo.test (admin) — password: {$demoPassword}",
     ];
 }

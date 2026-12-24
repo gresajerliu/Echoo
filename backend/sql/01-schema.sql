@@ -2,9 +2,9 @@
 -- ECHOO · 01-schema.sql  — the database and all tables
 -- ---------------------------------------------------------------------
 -- WHAT:  Creates the `echoo` database and every table the marketplace
---        needs: users, categories (subjects), books, book photos,
---        favorites, recently viewed books, messages, reports, and
---        "remember me" tokens.
+--        needs: users, categories (subjects), universities, books, book
+--        photos, favorites, recently viewed books, orders (checkout),
+--        reports, and "remember me" tokens.
 -- WHY:   Before this, everything lived in the browser's localStorage, so
 --        each visitor saw their own private copy and nothing was shared.
 --        A real MySQL database lets every student see the same listings.
@@ -54,6 +54,24 @@ CREATE TABLE IF NOT EXISTS users (
   joined        DATE         NOT NULL,
   created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_users_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Universities and schools students can pick in the book, sign-up and
+-- profile forms. The admin manages the list (admin.php → Universities).
+-- When a seller types one that is not on it yet, the trigger
+-- trg_books_ai_university (03-triggers-audit.sql) adds it with
+-- reviewed = 0, so the admin can keep it, fix its spelling or merge it.
+-- The name is UNIQUE and the collation ignores upper/lower case, so
+-- "University of Tirana" and "university of tirana" can never both exist.
+-- Books and users keep the name as text; renaming here updates them.
+CREATE TABLE IF NOT EXISTS universities (
+  id          INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  name        VARCHAR(150) NOT NULL,
+  reviewed    TINYINT(1)   NOT NULL DEFAULT 0,
+  added_by    VARCHAR(40)  NULL,
+  created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_universities_name (name),
+  CONSTRAINT fk_uni_user FOREIGN KEY (added_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Book listings. Deleting a seller deletes their listings (CASCADE);
@@ -119,23 +137,46 @@ CREATE TABLE IF NOT EXISTS book_views (
   CONSTRAINT fk_view_book FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Chat between students. The text is stored ENCRYPTED with AES-256-GCM
--- (Java 7, backend/lib/crypto.php), so reading the table in phpMyAdmin
--- does not reveal private conversations.
-CREATE TABLE IF NOT EXISTS messages (
-  id              VARCHAR(40) NOT NULL PRIMARY KEY,
-  thread_id       VARCHAR(40) NOT NULL,
-  from_id         VARCHAR(40) NOT NULL,
-  to_id           VARCHAR(40) NOT NULL,
-  book_id         VARCHAR(40) NULL,
-  body_encrypted  TEXT        NOT NULL,
-  sent_at         DATETIME(3) NOT NULL,
-  INDEX idx_msg_thread (thread_id),
-  INDEX idx_msg_from (from_id),
-  INDEX idx_msg_to (to_id),
-  CONSTRAINT fk_msg_from FOREIGN KEY (from_id) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_msg_to   FOREIGN KEY (to_id)   REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_msg_book FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE SET NULL
+-- The chat was removed from Echoo. Older installs still have its table,
+-- so it is dropped here (buying now happens through checkout + orders).
+DROP TABLE IF EXISTS messages;
+
+-- Orders from the checkout page (the payment is a DEMO — no money moves).
+-- * Title and price are COPIED from the book, so the receipt stays correct
+--   even if the seller edits or deletes the listing later.
+-- * Only the card brand and the LAST 4 digits are kept. The full number and
+--   the CVC are never stored anywhere (not in MySQL, not in a log).
+-- * The buyer's contact details (name, email, phone, address) are stored
+--   ENCRYPTED with AES-256-GCM (Java 7, backend/lib/crypto.php) and are
+--   decrypted only for the buyer and the seller of that order.
+-- * trg_orders_ai / trg_orders_au (03-triggers-audit.sql) update the book's
+--   status automatically when an order is placed, completed or cancelled.
+CREATE TABLE IF NOT EXISTS orders (
+  id                 VARCHAR(40)   NOT NULL PRIMARY KEY,
+  reference          CHAR(12)      NOT NULL,
+  book_id            VARCHAR(40)   NULL,
+  buyer_id           VARCHAR(40)   NULL,
+  seller_id          VARCHAR(40)   NULL,
+  book_title         VARCHAR(200)  NOT NULL,
+  book_price         DECIMAL(8,2)  NOT NULL,
+  shipping_fee       DECIMAL(8,2)  NOT NULL DEFAULT 0,
+  total              DECIMAL(8,2)  NOT NULL,
+  payment_method     ENUM('card','cash') NOT NULL,
+  card_brand         VARCHAR(20)   NULL,
+  card_last4         CHAR(4)       NULL,
+  fulfillment        ENUM('pickup','delivery') NOT NULL,
+  pickup_point       VARCHAR(40)   NULL,
+  contact_encrypted  TEXT          NOT NULL,
+  status             ENUM('Paid','Pending','Completed','Cancelled') NOT NULL,
+  created_at         DATETIME(3)   NOT NULL,
+  updated_at         TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_orders_reference (reference),
+  INDEX idx_orders_buyer (buyer_id),
+  INDEX idx_orders_seller (seller_id),
+  INDEX idx_orders_book (book_id),
+  CONSTRAINT fk_ord_book   FOREIGN KEY (book_id)   REFERENCES books(id) ON DELETE SET NULL,
+  CONSTRAINT fk_ord_buyer  FOREIGN KEY (buyer_id)  REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_ord_seller FOREIGN KEY (seller_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- "Report this listing" — reviewed by the admin.

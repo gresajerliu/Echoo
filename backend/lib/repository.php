@@ -4,22 +4,26 @@
  * ECHOO · backend/lib/repository.php — reading data out of MySQL
  * ---------------------------------------------------------------------
  * WHAT:  Builds the "state" object the frontend draws its pages from:
- *          { currentUserId, users, books, categories, messages,
- *            favorites, viewed, reported, notices, csrf, allowedActions }
- *        plus a few smaller reads (one book, subject IDs, audit history,
- *        statistics).
+ *          { currentUserId, users, books, categories, universities,
+ *            orders, favorites, viewed, reported, notices, menu, lang,
+ *            theme, csrf, allowedActions }
+ *        plus a few smaller reads (one book, subject IDs, the university
+ *        list and its spelling, audit history, statistics).
  * WHY:   assets/js/views.js was written to read exactly this shape from
  *        localStorage. By returning the SAME shape from the server, none of
  *        the page templates had to change — only where the data comes from.
  *        Each user only receives what they are allowed to see:
- *          * messages → only their own conversations (decrypted)
+ *          * orders   → only their own purchases and sales (contact details
+ *                       decrypted only for the buyer and the seller)
  *          * emails   → only their own, or everyone's for the admin
  *          * reports  → admin only
  * COURSE: Java 3 (building nested arrays: list → map by key, array_map,
  *        array_column), Java 5 (SELECT with PDO prepared statements,
- *        CALL sp_category_counts / sp_marketplace_stats),
+ *        CALL sp_category_counts / sp_marketplace_stats / sp_user_orders,
+ *        sp_seller_revenue with OUT parameters),
  *        Java 6 (reading the audit_books history the triggers write),
- *        Java 7 (echoo_decrypt for messages), Java 2 (notices.txt).
+ *        Java 7 (echoo_decrypt for order contact details), Java 2 (notices),
+ *        Java 11 (state.menu built by echoo_site_menu for the user's role).
  * CONNECTS TO: api/index.php sends echoo_build_state() after every action;
  *        assets/js/store.js puts it into the page; actions.php uses
  *        echoo_get_book() and echoo_category_ids().
@@ -101,6 +105,60 @@ function echoo_images_by_book(?string $bookId = null): array
     return $map;
 }
 
+/**
+ * Turns an orders row into the frontend's order object. The buyer's
+ * contact details are decrypted here (Java 7) — this function is only ever
+ * called for orders the current user bought or sold (sp_user_orders), or
+ * by order.create for the buyer who just placed it.
+ */
+function echoo_order_to_json(array $row): array
+{
+    try {
+        $contact = json_decode(echoo_decrypt((string)$row['contact_encrypted']), true, 4, JSON_THROW_ON_ERROR);
+    } catch (Throwable $e) {
+        echoo_log_error($e, 'order-decrypt');   // tampered row or wrong key
+        $contact = [];
+    }
+    return [
+        'id'          => $row['id'],
+        'reference'   => $row['reference'],
+        'bookId'      => $row['book_id'],
+        'buyerId'     => $row['buyer_id'],
+        'sellerId'    => $row['seller_id'],
+        'title'       => $row['book_title'],
+        'price'       => (float)$row['book_price'],
+        'shipping'    => (float)$row['shipping_fee'],
+        'total'       => (float)$row['total'],
+        'method'      => $row['payment_method'],
+        'cardBrand'   => $row['card_brand'],
+        'cardLast4'   => $row['card_last4'],
+        'fulfillment' => $row['fulfillment'],
+        'pickupPoint' => $row['pickup_point'],
+        'status'      => $row['status'],
+        'createdAt'   => echoo_iso_time((string)$row['created_at']),
+        'role'        => $row['my_role'] ?? null,
+        'contact'     => is_array($contact) ? $contact : [],
+    ];
+}
+
+/** One order row by id (or null). */
+function echoo_get_order(string $id): ?array
+{
+    $stmt = echoo_db()->prepare('SELECT * FROM orders WHERE id = :id LIMIT 1');
+    $stmt->execute(['id' => $id]);
+    $row = $stmt->fetch();
+    return $row === false ? null : $row;
+}
+
+/** One order row by its public reference "ECH-XXXXXXXX" (or null). */
+function echoo_get_order_by_reference(string $reference): ?array
+{
+    $stmt = echoo_db()->prepare('SELECT * FROM orders WHERE reference = :r LIMIT 1');
+    $stmt->execute(['r' => $reference]);
+    $row = $stmt->fetch();
+    return $row === false ? null : $row;
+}
+
 /** One book as a raw DB row (or null). Used to check ownership before edits. */
 function echoo_get_book(string $id): ?array
 {
@@ -114,6 +172,38 @@ function echoo_get_book(string $id): ?array
 function echoo_category_ids(): array
 {
     return echoo_db()->query('SELECT id FROM categories')->fetchAll(PDO::FETCH_COLUMN);
+}
+
+/** The universities the admin has checked — suggestions in every "University" field. */
+function echoo_university_names(): array
+{
+    return echoo_db()->query('SELECT name FROM universities WHERE reviewed = 1 ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
+}
+
+/**
+ * A typed university, written the way the list writes it:
+ * "university of tirana" → "University of Tirana". A name that is not on
+ * the list yet is returned as typed (trg_books_ai_university adds it).
+ */
+function echoo_canonical_university(string $name): string
+{
+    $name = echoo_clean_university($name);
+    if ($name === '') {
+        return '';
+    }
+    $stmt = echoo_db()->prepare('SELECT name FROM universities WHERE name = :n LIMIT 1');
+    $stmt->execute(['n' => $name]);
+    $found = $stmt->fetchColumn();
+    return $found === false ? $name : (string)$found;
+}
+
+/** One row of the universities list by id (or null). */
+function echoo_get_university(int $id): ?array
+{
+    $stmt = echoo_db()->prepare('SELECT * FROM universities WHERE id = :id LIMIT 1');
+    $stmt->execute(['id' => $id]);
+    $row = $stmt->fetch();
+    return $row === false ? null : $row;
 }
 
 /**
@@ -149,7 +239,8 @@ function echoo_build_state(?array $user): array
 
     $favorites = [];
     $viewed = [];
-    $messages = [];
+    $orders = [];
+    $sales = null;
     if ($userId !== null) {
         $stmt = $db->prepare('SELECT book_id FROM favorites WHERE user_id = :u ORDER BY created_at DESC');
         $stmt->execute(['u' => $userId]);
@@ -159,23 +250,14 @@ function echoo_build_state(?array $user): array
         $stmt->execute(['u' => $userId]);
         $viewed[$userId] = $stmt->fetchAll(PDO::FETCH_COLUMN);
 
-        // Only conversations this user is part of. Decrypt each one (Java 7).
-        $stmt = $db->prepare(
-            'SELECT * FROM messages WHERE from_id = :u1 OR to_id = :u2 ORDER BY sent_at ASC'
-        );
-        $stmt->execute(['u1' => $userId, 'u2' => $userId]);
-        foreach ($stmt->fetchAll() as $row) {
-            try {
-                $text = echoo_decrypt((string)$row['body_encrypted']);
-            } catch (Throwable $e) {
-                echoo_log_error($e, 'message-decrypt'); // tampered or wrong key
-                $text = '[This message could not be decrypted.]';
-            }
-            $messages[] = [
-                'id' => $row['id'], 'thread' => $row['thread_id'], 'from' => $row['from_id'],
-                'to' => $row['to_id'], 'bookId' => $row['book_id'], 'text' => $text,
-                'time' => echoo_iso_time((string)$row['sent_at']),
-            ];
+        // Purchases and sales of this user only (stored procedure, Java 5).
+        $orders = array_map('echoo_order_to_json', echoo_call('sp_user_orders', [$userId]));
+
+        if ($role === 'seller') {
+            // Two OUT parameters (Java 5): how many books sold, and for how much.
+            $db->prepare('CALL sp_seller_revenue(:id, @sales, @revenue)')->execute(['id' => $userId]);
+            $row = $db->query('SELECT @sales AS sales, @revenue AS revenue')->fetch();
+            $sales = ['count' => (int)$row['sales'], 'revenue' => (float)$row['revenue']];
         }
     }
 
@@ -194,14 +276,27 @@ function echoo_build_state(?array $user): array
         'users'          => $users,
         'books'          => $books,
         'categories'     => $categories,
-        'messages'       => $messages,
+        'universities'   => echoo_university_names(),           // suggestions for the forms
+        'orders'         => $orders,
         'favorites'      => $favorites,
         'viewed'         => $viewed,
         'reported'       => $reported,
         'notices'        => echoo_read_notices(),               // Java 2
+        'menu'           => echoo_site_menu($role),             // Java 11
         'allowedActions' => echoo_actions_for_role($routes, $role), // Java 11
+        'lang'           => echoo_lang(),                       // Java 7 cookie
+        'theme'          => echoo_theme(),                      // Java 7 cookie
+        'cookies'        => echoo_cookie_consent(),             // Java 7: null → show the cookie banner
+        'checkout'       => [
+            'deliveryFee'  => ECHOO_DELIVERY_FEE,
+            'pickupPoints' => array_map(static fn(string $label): string => echoo_t($label), ECHOO_PICKUP_POINTS),
+        ],
+        'today'          => echoo_format_day_label(new DateTimeImmutable('today')),
         'csrf'           => echoo_csrf_token(),                 // Java 8
     ];
+    if ($sales !== null) {
+        $state['sales'] = $sales;
+    }
     if ($isAdmin) {
         $state['adminOverview'] = echoo_admin_overview($categories); // real dashboard numbers
     }
@@ -221,11 +316,15 @@ function echoo_audit_history(int $limit = 100): array
     return $stmt->fetchAll();
 }
 
-/** Counters from sp_marketplace_stats (Java 5). */
+/** Counters from sp_marketplace_stats (Java 5). Revenue is money, the rest are counts. */
 function echoo_marketplace_stats(): array
 {
     $row = echoo_call('sp_marketplace_stats')[0] ?? [];
-    return array_map('intval', $row);
+    $stats = [];
+    foreach ($row as $key => $value) {
+        $stats[$key] = $key === 'revenue_total' ? round((float)$value, 2) : (int)$value;
+    }
+    return $stats;
 }
 
 /* =====================================================================
@@ -318,7 +417,7 @@ function echoo_search_books(array $f): array
  *              audit_books table the triggers fill (Java 6), grouped by
  *              LOCAL day in PHP (Java 3: DateTimeImmutable, time zones)
  *   popular  → top 5 subjects by share of books for sale
- *   dateLabel→ today, e.g. "SATURDAY, DECEMBER 19"
+ *   dateLabel→ today, e.g. "SATURDAY, DECEMBER 19" / "E SHTUNË, 19 DHJETOR"
  */
 function echoo_admin_overview(array $categories): array
 {
@@ -329,7 +428,7 @@ function echoo_admin_overview(array $categories): array
     $days = [];
     for ($i = 6; $i >= 0; $i--) {
         $date = $today->modify("-{$i} days");
-        $days[$date->format('Y-m-d')] = ['day' => strtoupper($date->format('D')), 'date' => $date->format('Y-m-d'), 'listed' => 0, 'sold' => 0];
+        $days[$date->format('Y-m-d')] = ['day' => (ECHOO_CALENDAR[echoo_lang()] ?? ECHOO_CALENDAR['en'])['dshort'][(int)$date->format('w')], 'date' => $date->format('Y-m-d'), 'listed' => 0, 'sold' => 0];
     }
 
     $since = $today->modify('-7 days')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
@@ -363,7 +462,7 @@ function echoo_admin_overview(array $categories): array
     ], array_slice($categories, 0, 5));
 
     return [
-        'dateLabel' => strtoupper($today->format('l, F j')),
+        'dateLabel' => mb_strtoupper(echoo_format_day_label($today)),
         'stats'     => echoo_marketplace_stats(),
         'activity'  => $activity,
         'popular'   => $popular,

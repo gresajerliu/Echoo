@@ -20,7 +20,9 @@
  * COURSE: Java 8 (login + role check BEFORE any output, CSRF on every
  *        POST), Java 10 (try/catch around everything, specific catch
  *        blocks, logging), Java 11 (routes come from one config list),
- *        Java 12 (HTTP status codes 200/401/403/404/405/415/422/429/500/503).
+ *        Java 12 (HTTP status codes 200/401/402/403/404/405/409/415/422/429/500/503).
+ *        Error texts are translated with echoo_t() on the way out, so a
+ *        visitor who chose Albanian gets Albanian error messages too.
  * CONNECTS TO:
  *        * backend/bootstrap.php (loads everything)
  *        * backend/routes.php (the list of actions)
@@ -90,12 +92,20 @@ try {
     echoo_send_json(200, $payload);
 
 } catch (EchooValidationException $e) {
-    // 422: the form needs fixing — show the messages under the fields.
-    echoo_send_json(422, ['ok' => false, 'error' => $e->getMessage(), 'errors' => $e->errors()]);
+    // 422: the form needs fixing — show the messages under the fields,
+    // in the visitor's language (the texts are the dictionary keys).
+    $errors = array_map(static fn(string $message): string => echoo_t($message), $e->errors());
+    echoo_send_json(422, ['ok' => false, 'error' => echoo_t($e->getMessage()), 'errors' => $errors]);
+} catch (EchooPaymentException $e) {
+    // 402: the demo card was declined. Log WHY (metadata only — never the
+    // card number), and tell the checkout page which field to highlight.
+    echoo_log_error($e, 'payment-' . $e->reason());
+    echoo_send_json(402, ['ok' => false, 'error' => echoo_t($e->getMessage()), 'code' => $e->reason(),
+        'errors' => ['cardNumber' => echoo_t($e->getMessage())]]);
 } catch (EchooHttpException $e) {
     // Planned errors (401, 403, 404, 405, 409, 413, 415, 429, 503).
     $status = $e->status();
-    $body = ['ok' => false, 'error' => $e->getMessage()];
+    $body = ['ok' => false, 'error' => echoo_t($e->getMessage())];
     if ($status === 401 || $status === 403) {
         // Give the page a fresh token/state so it can recover (e.g. after a timeout).
         try {
@@ -108,8 +118,8 @@ try {
 } catch (PDOException $e) {
     // Database problem: log metadata only, never show SQL to the user.
     echoo_log_error($e, 'api-' . ($action ?? 'unknown'));
-    echoo_send_json(500, ['ok' => false, 'error' => 'The database could not complete that request. Please try again.']);
+    echoo_send_json(500, ['ok' => false, 'error' => echoo_t('The database could not complete that request. Please try again.')]);
 } catch (Throwable $e) {
     echoo_log_error($e, 'api-' . ($action ?? 'unknown'));
-    echoo_send_json(500, ['ok' => false, 'error' => 'Something went wrong on the server. Please try again.']);
+    echoo_send_json(500, ['ok' => false, 'error' => echoo_t('Something went wrong on the server. Please try again.')]);
 }

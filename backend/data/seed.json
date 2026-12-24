@@ -461,33 +461,29 @@
       "featured": false
     }
   ],
-  "messages": [
+  "orders": [
     {
-      "id": "m-001",
-      "thread": "t-001",
-      "from": "u-leon",
-      "to": "u-arta",
-      "bookId": "b-001",
-      "text": "Hi Arta! Is Introduction to Algorithms still available? Could you tell me if the notes are mostly in pencil?",
-      "time": "2025-05-20T10:15:00.000Z"
-    },
-    {
-      "id": "m-002",
-      "thread": "t-001",
-      "from": "u-arta",
-      "to": "u-leon",
-      "bookId": "b-001",
-      "text": "Hi Leon! Yes, it is. The notes are just a few pencil marks in the first chapter. The rest of the book is clean.",
-      "time": "2025-05-20T10:22:00.000Z"
-    },
-    {
-      "id": "m-003",
-      "thread": "t-002",
-      "from": "u-arta",
-      "to": "u-leon",
-      "bookId": "b-010",
-      "text": "Hi Leon, I am interested in Linear Algebra. Would it be possible to meet near the main library?",
-      "time": "2025-05-19T14:08:00.000Z"
+      "id": "o-001",
+      "reference": "ECH-DEMO2025",
+      "bookId": "b-011",
+      "buyerId": "u-leon",
+      "sellerId": "u-arta",
+      "method": "card",
+      "cardBrand": "Visa",
+      "cardLast4": "4242",
+      "fulfillment": "pickup",
+      "pickupPoint": "library",
+      "status": "Paid",
+      "contact": {
+        "name": "Leon Hoxha",
+        "email": "leon@student.echoo",
+        "phone": "+383 44 123 456",
+        "address": "",
+        "city": "",
+        "postcode": "",
+        "note": "I can meet after the 14:00 lecture."
+      },
+      "time": "2025-05-21T12:30:00.000Z"
     }
   ],
   "favorites": {

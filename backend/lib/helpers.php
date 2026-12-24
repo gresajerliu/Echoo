@@ -4,16 +4,20 @@
  * ECHOO · backend/lib/helpers.php — small everyday helpers
  * ---------------------------------------------------------------------
  * WHAT:  Escaping text for HTML, making IDs, initials and URL slugs,
- *        and working with dates (today, ISO times for JavaScript).
+ *        working with dates (today, ISO times for JavaScript), and the
+ *        English ⇄ Albanian translation helper echoo_t() with money and
+ *        date formats for each language.
  * WHY:   These little jobs happen in many places. Writing them once keeps
  *        the results identical everywhere (e.g. initials are always built
  *        the same way as the old frontend did).
  * COURSE: Java 1 (variables, string functions, operators, if/else,
  *        htmlspecialchars for safe output),
- *        Java 3 (arrays: array_map, array_filter, explode/implode;
- *        Date/Time: date(), DateTimeImmutable, formats, time zones).
+ *        Java 3 (arrays: array_map, array_filter, explode/implode; a
+ *        MULTIDIMENSIONAL array of month/day names per language;
+ *        Date/Time: date(), DateTimeImmutable, formats, time zones),
+ *        Java 2 (reading data/translations-sq.json from disk).
  * CONNECTS TO: used by actions.php (new IDs, initials, today's date),
- *        repository.php (ISO times for messages), api/install.php (HTML
+ *        repository.php (ISO times for orders), api/install.php (HTML
  *        escaping), install.php (colours for demo users).
  * =====================================================================
  */
@@ -99,4 +103,100 @@ function echoo_iso_time(string $mysqlUtc): string
 function echoo_iso_to_mysql(string $iso): string
 {
     return (new DateTimeImmutable($iso))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.v');
+}
+
+/* =====================================================================
+ * LANGUAGES — English (en) and Albanian (sq)
+ * ===================================================================== */
+
+const ECHOO_LANGS = ['en', 'sq'];
+
+/**
+ * Month and day names for each language — a multidimensional array
+ * (Java 3): $calendar['sq']['months'][11] === 'dhjetor'.
+ */
+const ECHOO_CALENDAR = [
+    'en' => [
+        'months' => ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+        'short'  => ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+        'days'   => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+        'dshort' => ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
+    ],
+    'sq' => [
+        'months' => ['janar', 'shkurt', 'mars', 'prill', 'maj', 'qershor', 'korrik', 'gusht', 'shtator', 'tetor', 'nëntor', 'dhjetor'],
+        'short'  => ['jan', 'shk', 'mar', 'pri', 'maj', 'qer', 'kor', 'gus', 'sht', 'tet', 'nën', 'dhj'],
+        'days'   => ['e diel', 'e hënë', 'e martë', 'e mërkurë', 'e enjte', 'e premte', 'e shtunë'],
+        'dshort' => ['DIE', 'HËN', 'MAR', 'MËR', 'ENJ', 'PRE', 'SHT'],
+    ],
+];
+
+/**
+ * The Albanian dictionary: { "English text": "Teksti shqip", ... }.
+ * One JSON file is used by PHP (here) AND by the browser (footer.php puts
+ * it into the page for assets/js/i18n.js), so both always agree.
+ * English needs no dictionary: the keys ARE the English text.
+ */
+function echoo_translations(string $lang): array
+{
+    static $cache = [];
+    if ($lang === 'en' || !in_array($lang, ECHOO_LANGS, true)) {
+        return [];
+    }
+    if (!isset($cache[$lang])) {
+        $path = ECHOO_BACKEND . '/data/translations-' . $lang . '.json';
+        $json = is_file($path) ? file_get_contents($path) : false;
+        $data = $json === false ? null : json_decode($json, true);
+        $cache[$lang] = is_array($data) ? $data : [];
+    }
+    return $cache[$lang];
+}
+
+/**
+ * Translate one English text into the visitor's language.
+ * Placeholders in braces are filled from $vars AFTER translating:
+ *   echoo_t('Welcome back, {name}.', ['name' => 'Leon'])
+ *   → en: "Welcome back, Leon."   sq: "Mirë se u ktheve, Leon."
+ * Unknown text is returned unchanged (English), never an error.
+ */
+function echoo_t(string $text, array $vars = [], ?string $lang = null): string
+{
+    $lang ??= echoo_lang();
+    $out = echoo_translations($lang)[$text] ?? $text;
+    foreach ($vars as $key => $value) {
+        $out = str_replace('{' . $key . '}', (string)$value, $out);
+    }
+    return $out;
+}
+
+/** €12.50 in English, 12,50 € in Albanian (Java 1: number_format). */
+function echoo_format_money(float $amount, ?string $lang = null): string
+{
+    $lang ??= echoo_lang();
+    return $lang === 'sq'
+        ? number_format($amount, 2, ',', '.') . ' €'
+        : '€' . number_format($amount, 2, '.', ',');
+}
+
+/**
+ * "2026-12-24T13:05:00.000Z" → "24 December 2026, 14:05" (en) or
+ * "24 dhjetor 2026, 14:05" (sq), in the site's time zone (Java 3).
+ */
+function echoo_format_datetime(string $iso, ?string $lang = null): string
+{
+    $lang ??= echoo_lang();
+    $names = ECHOO_CALENDAR[$lang] ?? ECHOO_CALENDAR['en'];
+    $date = (new DateTimeImmutable($iso))->setTimezone(new DateTimeZone(date_default_timezone_get()));
+    return $date->format('j') . ' ' . $names['months'][(int)$date->format('n') - 1] . ' ' . $date->format('Y, H:i');
+}
+
+/** "Thursday, December 24" / "e enjte, 24 dhjetor" for dashboard headings. */
+function echoo_format_day_label(DateTimeImmutable $date, ?string $lang = null): string
+{
+    $lang ??= echoo_lang();
+    $names = ECHOO_CALENDAR[$lang] ?? ECHOO_CALENDAR['en'];
+    $day = $names['days'][(int)$date->format('w')];
+    $month = $names['months'][(int)$date->format('n') - 1];
+    return $lang === 'sq'
+        ? $day . ', ' . $date->format('j') . ' ' . $month
+        : $day . ', ' . $month . ' ' . $date->format('j');
 }

@@ -10,6 +10,10 @@
  *          * re-checks the user's role and "active" flag in the DB on every
  *            request, and logs out after 30 idle minutes (Java 8)
  *          * "Remember me" cookie with a hashed token (Java 7 cookies)
+ *          * language + light/dark preference cookies (Java 7 cookies)
+ *          * the cookie banner's answer (echoo_cookies = all | essential):
+ *            "all" keeps the preferences in one-year cookies, "essential"
+ *            keeps them only in the session until the browser closes
  *          * slows down password guessing (5 failures → short wait)
  * WHY:   Before, the frontend stored the logged-in user ID in localStorage
  *        and compared plain-text passwords in JavaScript — anyone could
@@ -36,6 +40,11 @@
 declare(strict_types=1);
 
 const ECHOO_REMEMBER_COOKIE = 'ECHOO_REMEMBER';
+const ECHOO_LANG_COOKIE     = 'echoo_lang';   // 'en' | 'sq'
+const ECHOO_THEME_COOKIE    = 'echoo_theme';  // 'light' | 'dark' | 'system'
+const ECHOO_THEMES          = ['light', 'dark', 'system'];
+const ECHOO_CONSENT_COOKIE  = 'echoo_cookies'; // 'all' | 'essential' — the cookie banner's answer
+const ECHOO_CONSENTS        = ['all', 'essential'];
 
 /** True when the request came over HTTPS (then cookies get the Secure flag). */
 function echoo_is_https(): bool
@@ -326,4 +335,138 @@ function echoo_login_from_remember_cookie(): ?array
 function echoo_hash_password(string $password): string
 {
     return password_hash($password, PASSWORD_DEFAULT);
+}
+
+/* ------------------- language + theme + cookie consent ------------------- */
+
+/**
+ * The cookie banner's answer, from the echoo_cookies cookie:
+ *   'all'        → language and theme are remembered in cookies for a year,
+ *   'essential'  → only the cookies Echoo cannot work without (the session,
+ *                  the remember-me login, this answer); language and theme
+ *                  last until the browser is closed (kept in the session),
+ *   null         → not answered yet: the banner is shown, and choices are
+ *                  kept in the session until the visitor decides.
+ */
+function echoo_cookie_consent(): ?string
+{
+    $value = $_COOKIE[ECHOO_CONSENT_COOKIE] ?? null;
+    return is_string($value) && in_array($value, ECHOO_CONSENTS, true) ? $value : null;
+}
+
+/** A preference ('lang' or 'theme') from its cookie, else from the session, else null. */
+function echoo_stored_preference(string $key, string $cookie, array $allowed): ?string
+{
+    $fromCookie = $_COOKIE[$cookie] ?? null;
+    if (is_string($fromCookie) && in_array($fromCookie, $allowed, true)) {
+        return $fromCookie;
+    }
+    $fromSession = session_status() === PHP_SESSION_ACTIVE ? ($_SESSION['prefs'][$key] ?? null) : null;
+    return is_string($fromSession) && in_array($fromSession, $allowed, true) ? $fromSession : null;
+}
+
+/**
+ * The visitor's language: the echoo_lang cookie (or the session) if it holds
+ * a known value, otherwise the browser's Accept-Language ("sq-AL,sq;q=0.9"
+ * → Albanian), otherwise English. $set changes it for the rest of THIS
+ * request (used right after prefs.save, because $_COOKIE only changes on
+ * the next visit).
+ */
+function echoo_lang(?string $set = null): string
+{
+    static $lang = null;
+    if ($set !== null && in_array($set, ECHOO_LANGS, true)) {
+        $lang = $set;
+    }
+    if ($lang === null) {
+        $lang = echoo_stored_preference('lang', ECHOO_LANG_COOKIE, ECHOO_LANGS);
+        if ($lang === null) {
+            $accept = strtolower((string)($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? ''));
+            $lang = str_starts_with($accept, 'sq') ? 'sq' : 'en';
+        }
+    }
+    return $lang;
+}
+
+/** 'light', 'dark' or 'system' (follow the operating system) — default 'system'. */
+function echoo_theme(?string $set = null): string
+{
+    static $theme = null;
+    if ($set !== null && in_array($set, ECHOO_THEMES, true)) {
+        $theme = $set;
+    }
+    if ($theme === null) {
+        $theme = echoo_stored_preference('theme', ECHOO_THEME_COOKIE, ECHOO_THEMES) ?? 'system';
+    }
+    return $theme;
+}
+
+/** Deletes a cookie: same name and path, an expiry in the past. */
+function echoo_forget_cookie(string $name): void
+{
+    if (isset($_COOKIE[$name])) {
+        setcookie($name, '', echoo_cookie_options(time() - 3600));
+        unset($_COOKIE[$name]);
+    }
+}
+
+/**
+ * Saves the preferences — Java 7 setcookie(), when the visitor accepted
+ * cookies: one cookie each for a year, HttpOnly (JavaScript can't read or
+ * change them; the page gets the values from the server inside the state),
+ * SameSite=Lax, Secure on HTTPS, path limited to the Echoo folder.
+ * Without that consent the values go into the SESSION instead (Java 8), so
+ * they disappear when the browser is closed.
+ * Because PHP reads them on every page, <html lang="sq" data-theme="dark">
+ * is printed correctly from the very first byte — no flash of the wrong
+ * language or a white page in dark mode.
+ */
+function echoo_save_preferences(?string $lang, ?string $theme): void
+{
+    $keep = echoo_cookie_consent() === 'all';
+    foreach ([['lang', ECHOO_LANG_COOKIE, $lang], ['theme', ECHOO_THEME_COOKIE, $theme]] as [$key, $cookie, $value]) {
+        if ($value === null) {
+            continue;
+        }
+        if ($keep) {
+            setcookie($cookie, $value, echoo_cookie_options(time() + 365 * 86400));
+            $_COOKIE[$cookie] = $value;
+        } else {
+            echoo_forget_cookie($cookie);           // an old cookie would win over the session
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['prefs'][$key] = $value;
+            }
+        }
+    }
+    if ($lang !== null) {
+        echoo_lang($lang);
+    }
+    if ($theme !== null) {
+        echoo_theme($theme);
+    }
+}
+
+/**
+ * Stores the cookie banner's answer for a year (this cookie is essential:
+ * without it the banner would come back on every page) and moves the
+ * language/theme to where that answer says they belong:
+ *   'all'       → session values become one-year cookies,
+ *   'essential' → the preference cookies are deleted; the values stay in
+ *                 the session until the browser is closed.
+ */
+function echoo_save_cookie_consent(string $choice): void
+{
+    if (!in_array($choice, ECHOO_CONSENTS, true)) {
+        throw new InvalidArgumentException('Unknown cookie choice.');
+    }
+    $lang = echoo_stored_preference('lang', ECHOO_LANG_COOKIE, ECHOO_LANGS);
+    $theme = echoo_stored_preference('theme', ECHOO_THEME_COOKIE, ECHOO_THEMES);
+
+    setcookie(ECHOO_CONSENT_COOKIE, $choice, echoo_cookie_options(time() + 365 * 86400));
+    $_COOKIE[ECHOO_CONSENT_COOKIE] = $choice;
+
+    echoo_save_preferences($lang, $theme);
+    if ($choice === 'all' && session_status() === PHP_SESSION_ACTIVE) {
+        unset($_SESSION['prefs']);
+    }
 }

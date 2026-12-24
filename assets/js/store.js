@@ -3,8 +3,9 @@
  * ECHOO · assets/js/store.js — the page's copy of the marketplace data
  * ---------------------------------------------------------------------
  * WHAT:  Holds the "state" object the page templates (views.js) read:
- *        users, books, categories, messages, favorites, viewed, reported,
- *        notices and currentUserId. It is filled from the PHP backend.
+ *        users, books, categories, orders, favorites, viewed, reported,
+ *        notices, the role's menu, language/theme and currentUserId.
+ *        It is filled from the PHP backend.
  * WHY:   This file USED to save everything in localStorage, so every
  *        browser had its own private copy and passwords were checked in
  *        JavaScript. Now the server (MySQL) is the single source of truth:
@@ -20,11 +21,11 @@
  *        source of backend/data/seed.json (the installer's demo data).
  * =====================================================================
  */
-import { apiGet } from './api.js?v=20261221';
+import { apiGet } from './api.js?v=20261230';
 
 /** Empty state used for the very first paint, before the server answers. */
 export function emptyState() {
-  return { backend: true, currentUserId: null, users: [], books: [], categories: [], messages: [], favorites: {}, viewed: {}, reported: [], notices: [], allowedActions: [] };
+  return { backend: true, currentUserId: null, users: [], books: [], categories: [], orders: [], favorites: {}, viewed: {}, reported: [], notices: [], allowedActions: [], menu: [], lang: 'en', theme: 'system', checkout: { deliveryFee: 3, pickupPoints: {} } };
 }
 
 /**

@@ -6,7 +6,7 @@
  * WHAT:  1. Loads the backend and starts the PHP session (so a logged-in
  *           student, or a valid remember-me cookie, is recognised at once).
  *        2. Builds the marketplace state in PHP (books, users, the
- *           student's favorites and messages…) — the same object
+ *           student's favorites and orders…) — the same object
  *           api/index.php?action=state returns.
  *        3. Assembles the HTML from components with require, exactly like
  *           the course pages did with components/header.php + footer.php:
@@ -42,9 +42,9 @@ try {
 }
 
 header('Content-Type: text/html; charset=UTF-8');
-header('Cache-Control: no-store'); // the embedded state is personal (messages, favorites)
+header('Cache-Control: no-store'); // the embedded state is personal (orders, favorites)
 
-$pageTitle = 'Echoo — Every book has another story';
+$pageTitle = 'Echoo — ' . echoo_t('Every book has another story');
 $catalog = $initialState === null ? [] : array_values(array_filter(
     $initialState['books'],
     static fn(array $book): bool => $book['status'] !== 'Sold'
