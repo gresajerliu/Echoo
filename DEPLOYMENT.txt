@@ -114,7 +114,7 @@ Good to know:
   - deploy\update-live.bat is the manual backup way. It sends the code from
     your PC, and needs your own SSH key on the droplet.
 
-How the connection is protected:
+How the connection is protected (explained in deploy/SSH-KEYS.txt):
   - GitHub logs in with its own SSH key, stored as the repository secret
     DEPLOY_KEY (Settings > Secrets and variables > Actions).
   - On the server that key can only start an Echoo update, nothing else.

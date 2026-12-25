@@ -1,0 +1,96 @@
+SSH KEYS - WHAT THEY ARE AND WHY ECHOO USES ONE
+===============================================
+This file explains the idea. It contains no real keys. Never add any.
+
+
+THE PROBLEM
+-----------
+"git push" only sends the code to GitHub. The live site is on a different
+computer, the droplet. For the site to update by itself, GitHub has to log in
+to the droplet and hand over the new code. The droplet only lets in someone
+with an SSH key it knows.
+
+
+WHAT AN SSH KEY IS
+------------------
+A key is a pair of two files that belong together:
+
+  Public key    (ends in .pub)          like a lock
+      Safe to share. You put it on every server you want to get into.
+
+  Private key   (same name, no .pub)    like the key that opens the lock
+      Never share it, upload it or commit it.
+
+To a server, whoever holds the private key IS you. It does not check who is
+typing, only whether the key matches. The key works only in places where its
+public half was added.
+
+Why not a password? Bots try to guess passwords all day. A key is practically
+impossible to guess, so this droplet does not accept passwords over SSH.
+
+
+HOW ECHOO USES IT
+-----------------
+  1. You push to the main branch.
+  2. GitHub Actions starts and reads the private key from the secret
+     DEPLOY_KEY.
+  3. It logs in to the droplet with that key.
+  4. The droplet recognises the key, takes the new code and updates the site.
+
+
+WHY GITHUB HAS ITS OWN KEY
+--------------------------
+A personal key would work, but it is a much bigger risk. Think of a house:
+
+  Your own key    = the master key. It opens everything on the server.
+  GitHub's key    = a mail slot. It can deliver new Echoo code, nothing else.
+
+  - If it leaks: everyone who can push to the repository could write a
+    workflow that uses the secret. With a personal key they would control the
+    whole server. With GitHub's key they can only send code to the site.
+  - Other places: a personal key often opens other servers and accounts too.
+  - Easy to replace: GitHub's key can be removed without locking anyone out.
+  - Passphrase: a personal key may have one, and GitHub can't type it.
+
+The rule: one key per person or machine, with only the access it needs.
+
+
+WHY A SECRET AND NOT A FILE
+---------------------------
+This repository is public, so anyone could copy a key from it. GitHub stores
+secrets encrypted, hides them in the logs, and never shows them again after
+they are saved.
+
+
+HOW TO ADD THE KEY TO GITHUB
+----------------------------
+1. Copy the private key from the droplet to the clipboard (PowerShell):
+       ssh root@165.245.244.117 "cat github-deploy-key" | clip
+2. On GitHub: Settings > Secrets and variables > Actions >
+   New repository secret
+       Name:    DEPLOY_KEY
+       Secret:  paste with Ctrl+V
+   Click "Add secret".
+3. Push something to main and wait for the green tick in the Actions tab.
+4. Only then delete the copy on the droplet:
+       ssh root@165.245.244.117 "rm github-deploy-key"
+
+
+HOW TO REPLACE THE KEY (lost, deleted or leaked)
+------------------------------------------------
+Run on the droplet, as root:
+
+  # 1. remove the old key's access
+  sed -i '/ github-actions$/d' /root/.ssh/authorized_keys
+
+  # 2. make a new pair
+  ssh-keygen -t ed25519 -N '' -C github-actions -f /root/github-deploy-key
+
+  # 3. allow the new key to start an Echoo update, and nothing else
+  echo "restrict,command=\"/usr/local/sbin/echoo-receive\" $(cat /root/github-deploy-key.pub)" >> /root/.ssh/authorized_keys
+
+Then follow "How to add the key to GitHub" above. If DEPLOY_KEY already
+exists there, edit it instead of making a new one.
+
+If your OWN private key ever leaks: make a new pair, add the new public key
+everywhere you need it, and remove the old one from all of those places.
