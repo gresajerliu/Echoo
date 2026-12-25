@@ -1,0 +1,179 @@
+THE DEPLOY SCRIPTS EXPLAINED
+============================
+A script is a text file with commands. Instead of typing them one by one, you
+run the file and the computer does them from top to bottom.
+
+  .sh    shell script, for Linux (the droplet). Run by a program called bash.
+  .bat   batch file, for Windows (your PC). Run by the Command Prompt.
+  .yml   not a script but a settings file. GitHub Actions reads it to know
+         what to do and when.
+
+.sh and .bat do the same kind of job in two different languages. The droplet
+runs Linux, so it gets .sh files. Your PC runs Windows, so it gets a .bat.
+
+
+WHO CALLS WHOM
+--------------
+Automatic (every push to main):
+
+  git push
+    -> .github/workflows/deploy.yml     on GitHub: packs and sends the code
+    -> server-receive.sh                on the droplet: unpacks it
+    -> server-update.sh                 on the droplet: updates the site
+
+By hand (backup way, from your PC):
+
+  update-live.bat                       on your PC: packs and sends the code
+    -> server-update.sh                 on the droplet: updates the site
+
+
+SYMBOLS YOU WILL SEE IN THE .sh FILES
+-------------------------------------
+  #!/bin/bash        first line: "run this file with bash"
+  # text             a comment, ignored by the computer
+  NAME=value         saves something in a variable
+  $NAME              uses the variable
+  $(command)         runs the command and uses its answer
+  a | b              gives the output of a to b
+  a > file           writes the output of a into a file
+  a < file           gives the file to a as input
+  a && b             runs b only if a worked
+  a || b             runs b only if a failed
+  $1                 the first thing passed to the script
+  exit 0 / exit 1    finished well / finished with an error
+  2>/dev/null        hides error messages
+
+
+1. server-receive.sh
+--------------------
+Short name: the doorman. It is the only thing GitHub's SSH key can start.
+
+  set -euo pipefail
+      Safety mode: stop at the first error instead of carrying on.
+
+  exec 9>/run/echoo-deploy.lock
+  flock -w 300 9
+      A lock, so two updates never run at once. A second one waits its turn,
+      up to 300 seconds.
+
+  D=$(mktemp -d)
+      Makes a new empty temporary folder and remembers its name in D.
+
+  head -c 50000000 | tar -xzf - --no-same-owner -C "$D"
+      Takes the packed code that is coming in (50 MB at most) and unpacks it
+      into that folder. A .tgz file is the Linux version of a .zip.
+
+  exec bash /usr/local/sbin/echoo-server-update "$D"
+      Hands the folder over to server-update.sh.
+
+
+2. server-update.sh
+-------------------
+The main script. It does the update in four steps.
+
+Settings at the top:
+
+  STAGE     the temporary folder with the new code
+  APP       the live website folder, /var/www/echoo
+  BACKUPS   where backups go, /var/backups/echoo
+  SITE      echo-uni.com
+
+  trap 'rm -rf "$STAGE"' EXIT
+      "Whatever happens, delete the temporary folder at the end."
+
+Step 1 - check the new code
+  - Are index.php, backend/bootstrap.php and api/index.php there?
+  - php -l reads every PHP file and looks for syntax errors, without running
+    it. One error stops the update. The live site has not been touched yet.
+
+Step 2 - backup
+  - tar packs the current website into code-DATE.tgz.
+  - mariadb-dump saves the live database into db-DATE.sql.gz.
+  - umask 077 means only the root user can read these files.
+  - The "for kind in code db" line keeps the newest 5 of each and deletes
+    the older ones.
+
+Step 3 - copy the new code (the function copy_code)
+  - rsync makes the live folder match the new code. It copies only what
+    changed. --delete removes files that no longer exist in the project.
+  - --exclude is the "do not touch, do not copy" list: config.local.php (the
+    live settings and database password), the storage folder, the installer,
+    the tests, .git, and the notes in /deploy.
+  - --chown and --chmod set the owner to root, so the website itself can't
+    change its own code.
+
+Step 4 - check the site (the function site_ok)
+  - curl opens two pages like a browser would: api/health.php must answer
+    "status":"ok", and the home page must contain id="app".
+  - Good: it prints DONE.
+  - Bad: it unpacks the backup from step 2, puts the old code back and ends
+    with exit 1. That is what makes the run red on GitHub.
+
+
+3. update-live.bat
+------------------
+Does by hand what GitHub does by itself. Useful if GitHub Actions is down.
+It sends the files on your PC, even ones you have not committed.
+
+  @echo off             don't print every command, only the messages
+  rem text              a comment (like # in .sh)
+  setlocal              variables set here disappear when the script ends
+  set "SERVER=..."      saves a variable; it is used as %SERVER%
+  cd /d "%~dp0.."       go to the project folder. %~dp0 means "the folder
+                        this .bat is in" and .. means one folder up
+  tar.exe -czf ...      packs the project into echoo-update.tgz in the
+                        Windows temp folder. --exclude skips private files
+  if errorlevel 1 goto failed
+                        if the last command failed, jump to :failed
+  ssh ... < "%TARFILE%" logs in to the droplet with your own SSH key and
+                        sends the packed file. The part in quotes runs on the
+                        droplet: make a temporary folder, unpack, and start
+                        server-update.sh. tr -d '\r' removes the Windows line
+                        endings, which bash can't read
+  del                   deletes the packed file from your PC
+  pause                 "Press any key", so the window stays open to read
+  :failed               the place "goto failed" jumps to
+
+
+4. .github/workflows/deploy.yml
+-------------------------------
+  on: push, branches: [main]    start on every push to main
+  workflow_dispatch             also adds a "Run workflow" button
+  permissions: contents: read   it may read the repository, not change it
+  concurrency                   one deploy at a time
+  runs-on: ubuntu-latest        GitHub lends a fresh Linux computer
+  timeout-minutes: 10           give up if it takes longer
+  actions/checkout              downloads the repository onto that computer
+
+  Send the code to the server
+      Puts the DEPLOY_KEY secret in a temporary file, packs the code with
+      git archive and sends it over ssh. The long "ssh-ed25519 AAAA..." text
+      is the droplet's PUBLIC key. It is not a secret: it makes sure GitHub
+      talks to the real droplet and not to an impostor.
+
+  Remove the key
+      Deletes the temporary key file, even if the deploy failed.
+
+
+5. .gitattributes
+-----------------
+Windows and Linux end lines of text differently (CRLF and LF). This file tells
+Git to always keep .bat files the Windows way and .sh files the Linux way, so
+both keep working.
+
+
+IF YOU CHANGE A SCRIPT
+----------------------
+  - deploy.yml and update-live.bat: just push. The new version is used.
+  - server-receive.sh and server-update.sh: GitHub Actions uses the copies
+    installed on the droplet, so a push alone does not change them. Copy them
+    there from your PC:
+
+      cd C:\xampp\htdocs\Echoo\deploy
+      scp server-receive.sh root@165.245.244.117:/usr/local/sbin/echoo-receive
+      scp server-update.sh root@165.245.244.117:/usr/local/sbin/echoo-server-update
+
+    This is on purpose: a push can change the website, but not what runs as
+    the root user on the server.
+    Make sure the files have LF line endings first (VS Code shows "LF" or
+    "CRLF" at the bottom right).
