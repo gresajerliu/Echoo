@@ -1,0 +1,43 @@
+# ECHOO - puts every push to main on https://echo-uni.com
+# Needs one repository secret: DEPLOY_KEY (see DEPLOYMENT.txt).
+name: Deploy to echo-uni.com
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-live
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Send the code to the server
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error::The DEPLOY_KEY secret is missing. See DEPLOYMENT.txt."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" | tr -d '\r' > "$RUNNER_TEMP/key"
+          echo '165.245.244.117 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIKzezeZg61wsSYoAZCkmzgMe+VKDCMUnkYJtWlNVkj7' > "$RUNNER_TEMP/known_hosts"
+          git archive --format=tar.gz HEAD | ssh -i "$RUNNER_TEMP/key" \
+            -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            root@165.245.244.117 deploy
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key"

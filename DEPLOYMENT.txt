@@ -90,21 +90,78 @@ WHERE THINGS ARE ON THE SERVER
 
 UPDATING THE LIVE SITE
 ----------------------
-Pushing to GitHub does NOT change the live site. After changing the code:
+Every push to the main branch goes live by itself, through GitHub Actions:
 
-  1. Test it on XAMPP.
-  2. Double-click deploy\update-live.bat
+  git push -> GitHub Actions (.github/workflows/deploy.yml) -> droplet -> live
 
-The script sends the code in the project folder, checks it for PHP errors,
-backs up the live code and database, copies the new code and checks the site.
-If the site does not work afterwards, the previous code is put back.
+It usually takes around a minute. Follow it in the "Actions" tab on GitHub:
+green = live, red = not updated (open the run to read why).
 
-It needs an SSH key that the droplet accepts. A teammate must first have
-their own public key added to /root/.ssh/authorized_keys on the server.
+On the server, each update:
+  1. checks the PHP files for syntax errors,
+  2. backs up the live code and database (the last 5 are kept),
+  3. copies the new code,
+  4. checks the site, and puts the old code back if it does not work.
 
-It sends code only. The live database is never replaced. If you change the
-tables, procedures or triggers in backend/sql, make that change on the live
-database separately.
+Good to know:
+  - Test on XAMPP before pushing to main. For unfinished work use another
+    branch: only main goes live.
+  - Only code is updated. The live database is never replaced. If you change
+    the tables, procedures or triggers in backend/sql, make that change on
+    the live database separately.
+  - deploy/server-update.sh and deploy/server-receive.sh run from installed
+    copies in /usr/local/sbin. After changing them, copy them there again.
+  - deploy\update-live.bat is the manual backup way. It sends the code from
+    your PC, and needs your own SSH key on the droplet.
+
+How the connection is protected:
+  - GitHub logs in with its own SSH key, stored as the repository secret
+    DEPLOY_KEY (Settings > Secrets and variables > Actions).
+  - On the server that key can only start an Echoo update, nothing else.
+  - To replace the key: make a new pair, put the public half in
+    /root/.ssh/authorized_keys instead of the "github-actions" line, and put
+    the private half in DEPLOY_KEY. Never commit the private half.
+
+Docker is not used. It would not make updates automatic by itself, and it
+needs extra memory, which is scarce on a 512 MB server.
+
+
+THE DATABASE
+------------
+Echoo uses MariaDB. XAMPP's "MySQL" button starts MariaDB too. It began as a
+copy of MySQL, and the SQL and the PHP code here work the same with it.
+
+There are two separate databases, both named "echoo":
+
+  Local   on your PC (XAMPP)    http://localhost/phpmyadmin
+  Live    on the droplet        see the three ways below
+
+They are not synced. phpMyAdmin on your PC shows only the local one.
+
+Ways to look at the live database:
+
+  1. The admin page: https://echo-uni.com/admin.php
+     Orders, students, listing history, reports, subjects, universities.
+
+  2. In a terminal: open the droplet's Web Console in DigitalOcean, type
+         mariadb echoo
+     and then, for example:
+         SHOW TABLES;
+         SELECT id, name, email, role FROM users;
+         SELECT reference, book_title, total, status FROM orders;
+         exit
+
+  3. In an app such as HeidiSQL or DBeaver, through an SSH tunnel:
+     a) On your PC, run this and leave the window open:
+            ssh -L 3307:127.0.0.1:3306 root@165.245.244.117
+     b) In that window, show the database password:
+            grep pass /var/www/echoo/backend/config.local.php
+     c) Connect the app to host 127.0.0.1, port 3307, user echoo.
+     The tunnel is needed because the live database accepts connections from
+     the droplet only.
+
+UPDATE and DELETE on the live database take effect at once, with no undo.
+Contact details in "orders" look like random text because they are encrypted.
 
 
 USEFUL COMMANDS (on the server, after: ssh root@165.245.244.117)

@@ -1,6 +1,6 @@
 #!/bin/bash
 # ECHOO - deploy/server-update.sh
-# Runs ON THE SERVER, started by deploy/update-live.bat. Not meant to be run by hand.
+# Runs ON THE SERVER, started by GitHub Actions or deploy/update-live.bat.
 #   1. checks the new code (needed files exist, no PHP syntax errors)
 #   2. backs up the current code and the live database (keeps the last 5)
 #   3. copies the new code over; never touches the database, config.local.php,
@@ -34,11 +34,15 @@ copy_code() {
     rsync -rltc --delete --chown=root:root --chmod=D755,F644 \
         --exclude=/backend/config.local.php --exclude=/backend/storage --exclude=/backend/tests \
         --exclude=/api/install.php --exclude=/deploy --exclude=/run.sh --exclude=/README.md \
-        --exclude=/DEPLOYMENT.txt --exclude=/.git --exclude=/.gitignore --exclude=/.vscode "$1/" "$APP/"
+        --exclude=/DEPLOYMENT.txt --exclude=/.git --exclude=/.github --exclude=/.gitignore --exclude=/.vscode "$1/" "$APP/"
 }
 site_ok() {
-    curl -fsS -m 20 --resolve "$SITE:443:127.0.0.1" "https://$SITE/api/health.php" 2>/dev/null | grep -q '"status":"ok"' &&
-    curl -fsS -m 20 --resolve "$SITE:443:127.0.0.1" "https://$SITE/" 2>/dev/null | grep -q 'id="app"'
+    # The answers are read in full first: "curl | grep -q" reports a false
+    # error on big pages, because grep stops reading at the first match.
+    local health page
+    health=$(curl -fsS -m 20 --resolve "$SITE:443:127.0.0.1" "https://$SITE/api/health.php") || return 1
+    page=$(curl -fsS -m 20 --resolve "$SITE:443:127.0.0.1" "https://$SITE/") || return 1
+    [[ $health == *'"status":"ok"'* && $page == *'id="app"'* ]]
 }
 RESULT=0
 copy_code "$STAGE" || RESULT=1
