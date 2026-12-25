@@ -1,0 +1,117 @@
+ECHOO - HOW THE SITE WAS PUT ONLINE
+===================================
+Live site:  https://echo-uni.com  (and https://www.echo-uni.com)
+Date:       25 December 2026
+Server:     DigitalOcean droplet, Ubuntu 24.04, 1 CPU, 512 MB RAM, 10 GB disk
+Domain:     registered at Hostinger
+
+No passwords or keys are written in this file. Never add any: they stay on
+the server only.
+
+
+HOW IT FITS TOGETHER
+--------------------
+  Browser -> echo-uni.com -> Hostinger DNS -> droplet -> Apache + PHP -> MariaDB
+
+Hostinger only says which server the domain belongs to. The code, the
+database and the private files are all on the droplet.
+
+
+STEPS THAT WERE DONE
+--------------------
+1. Prepared the server
+   - Added 1 GB of swap, because 512 MB of RAM is tight for a web server
+     and a database together.
+   - Installed Apache, PHP 8.3, MariaDB, Certbot (HTTPS) and ufw (firewall):
+       apt-get install apache2 libapache2-mod-php php-mysql php-mbstring \
+         php-gd php-curl php-xml mariadb-server certbot python3-certbot-apache ufw
+   - Lowered the memory use of Apache and MariaDB to suit a small server.
+
+2. Exported the local database
+   - Dumped the "echoo" database from XAMPP with mysqldump, including the
+     stored procedures and triggers (--routines --triggers).
+   - Removed the DEFINER=root@localhost parts, so that everything belongs to
+     the server's own database user.
+
+3. Pointed the domain at the droplet
+   - In Hostinger (Domains > echo-uni.com > DNS / Nameservers), the A record
+     "@" was set to 165.245.244.117 with a TTL of 300 seconds.
+   - "www" is a CNAME to echo-uni.com, so it follows automatically.
+   - No other DNS record was changed.
+
+4. Turned on HTTPS
+   - Got a free Let's Encrypt certificate for echo-uni.com and
+     www.echo-uni.com with Certbot.
+   - http:// is redirected to https://.
+   - The certificate renews by itself. Tested with: certbot renew --dry-run
+
+5. Copied the project to the server
+   - Code, database dump, encryption key and receipts were packed, encrypted
+     for the move, and their checksum was checked on arrival.
+   - Left out on purpose: api/install.php (an installer must not be public),
+     backend/tests, README.md, .git, and the exports and backups folders.
+
+6. Created the live database
+   - Database "echoo" (utf8mb4) with its own user "echoo", a long random
+     password, and rights on this one database only.
+   - Imported the dump and compared the row counts with the local database:
+     4 users, 18 books, 10 categories, 6 universities, 2 orders,
+     7 stored procedures, 9 triggers. All matched.
+   - Checked that the encrypted contact details in the orders can be read
+     with the copied key.
+
+7. Configured Echoo for the server
+   - backend/config.local.php (on the server only, ignored by Git) sets the
+     production environment, the database login and the storage folder.
+     backend/config.php did not need any change.
+   - The private storage folder was moved outside the website folder.
+
+8. Locked it down
+   - The firewall allows only SSH (22), HTTP (80) and HTTPS (443).
+   - MariaDB accepts connections from the server itself only.
+   - backend/ and components/ answer 403 in a browser.
+   - SSH works with a key only, not with a password.
+
+9. Tested it
+   - https://echo-uni.com/api/health.php answers "status":"ok".
+   - The home page, the demo buyer login and "My orders" work.
+   - Private files such as backend/config.php answer 403.
+
+
+WHERE THINGS ARE ON THE SERVER
+------------------------------
+  /var/www/echoo                              website code
+  /var/www/echoo/backend/config.local.php     server settings (private)
+  /var/lib/echoo/storage                      key, receipts, photos, app log
+  /var/backups/echoo                          backups made before each update
+  /etc/apache2/sites-available/echoo*.conf    Apache site settings
+  /var/log/apache2/echoo-error.log            Apache errors
+
+
+UPDATING THE LIVE SITE
+----------------------
+Pushing to GitHub does NOT change the live site. After changing the code:
+
+  1. Test it on XAMPP.
+  2. Double-click deploy\update-live.bat
+
+The script sends the code in the project folder, checks it for PHP errors,
+backs up the live code and database, copies the new code and checks the site.
+If the site does not work afterwards, the previous code is put back.
+
+It needs an SSH key that the droplet accepts. A teammate must first have
+their own public key added to /root/.ssh/authorized_keys on the server.
+
+It sends code only. The live database is never replaced. If you change the
+tables, procedures or triggers in backend/sql, make that change on the live
+database separately.
+
+
+USEFUL COMMANDS (on the server, after: ssh root@165.245.244.117)
+----------------------------------------------------------------
+  systemctl status apache2 mariadb            is everything running?
+  systemctl restart apache2                   restart the web server
+  tail -50 /var/log/apache2/echoo-error.log   last errors
+  mariadb echoo                               open the database
+  certbot certificates                        when does HTTPS expire?
+  ls -lh /var/backups/echoo                   list the backups
