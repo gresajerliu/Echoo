@@ -18,8 +18,9 @@ export const categories = [
 ];
 
 export const sampleUsers = [
-  { id: 'u-arta', name: 'Arta Kola', email: 'arta@student.echoo', password: 'echoo123', role: 'seller', university: 'University of Tirana', faculty: 'Faculty of Natural Sciences', program: 'Computer Science', joined: '2024-09-14', bio: 'Computer science student. I like my books to find a second home.', initials: 'AK', color: 'sage' },
-  { id: 'u-leon', name: 'Leon Hoxha', email: 'leon@student.echoo', password: 'echoo123', role: 'buyer', university: 'Polytechnic University of Tirana', faculty: 'Faculty of Information Technology', program: 'Software Engineering', joined: '2025-02-11', bio: 'Always on the lookout for a good read and a better price.', initials: 'LH', color: 'blue' },
+  { id: 'u-arta', name: 'Arta Kola', email: 'arta@student.echoo', password: 'echoo123', role: 'user', university: 'University of Tirana', faculty: 'Faculty of Natural Sciences', program: 'Computer Science', joined: '2024-09-14', bio: 'Computer science student. I like my books to find a second home.', initials: 'AK', color: 'sage' },
+  { id: 'u-leon', name: 'Leon Hoxha', email: 'leon@student.echoo', password: 'echoo123', role: 'user', university: 'Polytechnic University of Tirana', faculty: 'Faculty of Information Technology', program: 'Software Engineering', joined: '2025-02-11', bio: 'Always on the lookout for a good read and a better price.', initials: 'LH', color: 'blue' },
+  { id: 'u-dion', name: 'Dion Krasniqi', email: 'dion@student.echoo', password: 'echoo123', role: 'user', university: 'University of Tirana', faculty: 'Faculty of Economics', program: 'Business Administration', joined: '2025-09-20', bio: 'Looking for good deals on economics and business books.', initials: 'DK', color: 'sand' },
   { id: 'u-admin', name: 'Echoo Admin', email: 'admin@echoo.test', password: 'echoo123', role: 'admin', university: 'Echoo', faculty: 'Community', program: 'Administration', joined: '2024-01-01', bio: 'Looking after the Echoo community.', initials: 'EA', color: 'plum' },
 ];
 

@@ -9,8 +9,8 @@
  *                       public = everyone, also visitors
  *                       guest  = only visitors (used by the site menu)
  *                       auth   = any logged-in student/admin
- *                       buyer  = logged-in with the buyer role
- *                       seller = logged-in with the seller role
+ *                       user   = logged-in user (not an admin): every user
+ *                                account can both buy and sell
  *                       admin  = admins only
  *          handler  → the PHP function in lib/actions.php that does it
  *          label    → human description (used in the menu list + tests)
@@ -42,7 +42,6 @@ return [
     'auth.register'     => ['method' => 'POST', 'audience' => 'public', 'handler' => 'echoo_action_register',       'label' => 'Create account',            'frontend' => 'register form'],
     'auth.logout'       => ['method' => 'POST', 'audience' => 'auth',   'handler' => 'echoo_action_logout',         'label' => 'Log out',                   'frontend' => 'profile menu → Log out'],
     'profile.save'      => ['method' => 'POST', 'audience' => 'auth',   'handler' => 'echoo_action_profile_save',   'label' => 'Edit profile',              'frontend' => 'profile edit form'],
-    'role.switch'       => ['method' => 'POST', 'audience' => 'auth',   'handler' => 'echoo_action_role_switch',    'label' => 'Switch buyer/seller',       'frontend' => 'dashboard switch + header "Sell"'],
 
     // ---- buying --------------------------------------------------------
     'book.view'         => ['method' => 'POST', 'audience' => 'auth',   'handler' => 'echoo_action_book_view',      'label' => 'Recently viewed',           'frontend' => 'opening #/book/<id>'],
@@ -55,9 +54,9 @@ return [
     'prefs.save'        => ['method' => 'POST', 'audience' => 'public', 'handler' => 'echoo_action_prefs_save',     'label' => 'Language + light/dark mode','frontend' => 'header EN/SQ switch + sun/moon button'],
 
     // ---- selling -------------------------------------------------------
-    'book.save'         => ['method' => 'POST', 'audience' => 'seller', 'handler' => 'echoo_action_book_save',      'label' => 'Add / edit a listing',      'frontend' => 'seller add/edit form'],
-    'book.status'       => ['method' => 'POST', 'audience' => 'seller', 'handler' => 'echoo_action_book_status',    'label' => 'Change listing status',     'frontend' => 'status select + Sold toggle'],
-    'book.delete'       => ['method' => 'POST', 'audience' => 'seller', 'handler' => 'echoo_action_book_delete',    'label' => 'Delete a listing',          'frontend' => 'My listings → Delete'],
+    'book.save'         => ['method' => 'POST', 'audience' => 'user',   'handler' => 'echoo_action_book_save',      'label' => 'Add / edit a listing',      'frontend' => 'add/edit book form'],
+    'book.status'       => ['method' => 'POST', 'audience' => 'user',   'handler' => 'echoo_action_book_status',    'label' => 'Change listing status',     'frontend' => 'status select + Sold toggle'],
+    'book.delete'       => ['method' => 'POST', 'audience' => 'user',   'handler' => 'echoo_action_book_delete',    'label' => 'Delete a listing',          'frontend' => 'My listings → Delete'],
 
     // ---- admin ---------------------------------------------------------
     'report.resolve'    => ['method' => 'POST', 'audience' => 'admin',  'handler' => 'echoo_action_report_resolve', 'label' => 'Resolve a report',          'frontend' => 'admin → Reports'],

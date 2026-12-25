@@ -123,13 +123,23 @@ function echoo_require_csrf(): void
 /* --------------------------- who is logged in ----------------------- */
 
 /**
+ * There are two kinds of accounts: 'admin' and 'user'. Databases made
+ * before every user could buy and sell still hold 'buyer' / 'seller';
+ * both are simply users (install.php --upgrade converts them).
+ */
+function echoo_role(?string $stored): string
+{
+    return $stored === 'admin' ? 'admin' : 'user';
+}
+
+/**
  * Returns the logged-in user row, or null for a visitor.
  * Like awd_kerko_kycje() in Java 8 it:
  *   1. logs out after the idle limit,
  *   2. reloads role + active flag from MySQL (so an admin's change, or a
  *      deleted account, takes effect immediately),
  *   3. otherwise tries the remember-me cookie.
- * The result is cached; pass $refresh=true after login/logout/role change.
+ * The result is cached; pass $refresh=true after login/logout.
  */
 function echoo_current_user(bool $refresh = false): ?array
 {
@@ -148,6 +158,7 @@ function echoo_current_user(bool $refresh = false): ?array
             $user = echoo_find_user_by_id($id);
             if ($user !== null && (int)$user['active'] === 1) {
                 $_SESSION['last_activity'] = $now;
+                $user['role'] = echoo_role($user['role']);
                 return $cached = $user;
             }
         }
@@ -157,6 +168,9 @@ function echoo_current_user(bool $refresh = false): ?array
     }
 
     $user = echoo_login_from_remember_cookie();
+    if ($user !== null) {
+        $user['role'] = echoo_role($user['role']);
+    }
     return $cached = $user;
 }
 

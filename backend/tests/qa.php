@@ -75,7 +75,7 @@ t('array instead of title rejected', rejects(fn() => echoo_validate_book(['title
 $reg = ['name' => 'Leona Berisha', 'email' => ' Leona@Example.com ', 'password' => 'secret12', 'confirm' => 'secret12', 'role' => 'admin'];
 $r = echoo_validate_register($reg);
 t('register: email trimmed + lowercased', $r['email'] === 'leona@example.com');
-t('register: cannot choose admin role', $r['role'] === 'buyer');
+t('register: a role sent by the browser is ignored', !array_key_exists('role', $r));
 t('register: Albanian letters allowed in names', echoo_valid_person_name('Arbër Çollaku'));
 t('register: digits in name rejected', rejects(fn() => echoo_validate_register(['name' => 'R2D2'] + $reg), 'name'));
 t('register: short password rejected', rejects(fn() => echoo_validate_register(['password' => '123', 'confirm' => '123'] + $reg), 'password'));
@@ -134,8 +134,11 @@ t('image URL round-trip', echoo_upload_name_from_url(echoo_image_url(str_repeat(
 $routes = require ECHOO_BACKEND . '/routes.php';
 t('every route handler exists', array_filter($routes, fn($r) => !function_exists($r['handler'])) === []);
 t('visitor cannot use auth actions', !in_array('favorite.toggle', echoo_actions_for_role($routes, null), true));
-t('buyer cannot use seller actions', !in_array('book.save', echoo_actions_for_role($routes, 'buyer'), true));
-t('seller cannot use admin actions', !in_array('admin.user.delete', echoo_actions_for_role($routes, 'seller'), true));
+t('every user can buy AND sell', array_diff(['order.create', 'book.save', 'book.status', 'book.delete'], echoo_actions_for_role($routes, 'user')) === []);
+t('visitors and admins cannot list books', !in_array('book.save', echoo_actions_for_role($routes, null), true) && !in_array('book.save', echoo_actions_for_role($routes, 'admin'), true));
+t('user cannot use admin actions', !in_array('admin.user.delete', echoo_actions_for_role($routes, 'user'), true));
+t('one user account: old buyer/seller roles count as user', echoo_role('buyer') === 'user' && echoo_role('seller') === 'user' && echoo_role('admin') === 'admin');
+t('role switching is gone', !isset($routes['role.switch']) && !function_exists('echoo_action_role_switch'));
 t('admin can use admin actions', in_array('category.add', echoo_actions_for_role($routes, 'admin'), true));
 t('unknown audience is denied', !echoo_role_allows('admin', 'superuser'));
 t('every POST action is not public except login/register/preferences',
@@ -143,9 +146,9 @@ t('every POST action is not public except login/register/preferences',
 t('chat is gone: no message action, no message validator', !isset($routes['message.send']) && !function_exists('echoo_validate_message'));
 $ids = fn(?string $role, string $group) => array_column(array_filter(echoo_site_menu($role), fn($i) => in_array($group, $i['groups'], true)), 'id');
 t('menu: visitors see Log in, not My orders', in_array('login', $ids(null, 'mobile'), true) && !in_array('orders', $ids(null, 'mobile'), true));
-t('menu: seller sidebar has My listings + Add a book', in_array('listings', $ids('seller', 'sidebar'), true) && in_array('add', $ids('seller', 'sidebar'), true));
-t('menu: buyer sidebar has no seller tools', !in_array('listings', $ids('buyer', 'sidebar'), true) && in_array('orders', $ids('buyer', 'sidebar'), true));
-t('menu: only admins get the admin console link', in_array('admin-page', $ids('admin', 'account'), true) && !in_array('admin-page', $ids('seller', 'account'), true));
+t('menu: user sidebar has buying and selling links', array_diff(['explore', 'favorites', 'orders', 'listings', 'add'], $ids('user', 'sidebar')) === []);
+t('menu: admins get no selling links', array_intersect(['listings', 'add'], $ids('admin', 'sidebar')) === []);
+t('menu: only admins get the admin console link', in_array('admin-page', $ids('admin', 'account'), true) && !in_array('admin-page', $ids('user', 'account'), true));
 
 t('status 404 = Client error', echoo_status_class(404) === 'Client error');
 t('status 503 = Server error', echoo_status_class(503) === 'Server error');
@@ -215,7 +218,7 @@ try {
         $counts = array_column(echoo_call('sp_category_counts'), 'total', 'id');
         t('sp_category_counts returns every subject', count($counts) === (int)$db->query('SELECT COUNT(*) FROM categories')->fetchColumn());
 
-        $db->exec("INSERT INTO users (id,name,email,password_hash,role,joined) VALUES ('u-qa','QA Test','  QA@Echoo.TEST ','x','seller',CURDATE())");
+        $db->exec("INSERT INTO users (id,name,email,password_hash,role,joined) VALUES ('u-qa','QA Test','  QA@Echoo.TEST ','x','user',CURDATE())");
         t('trigger trg_users_bi lowercases emails', $db->query("SELECT email FROM users WHERE id='u-qa'")->fetchColumn() === 'qa@echoo.test');
 
         $db->exec("INSERT INTO books (id,seller_id,title,author,isbn,category_id,description,price,listed_on)
@@ -239,6 +242,10 @@ try {
         $db->exec("UPDATE orders SET status='Completed' WHERE id='o-qa'");
         t('trigger: completing marks the book sold', $status() === 'Sold');
         t('trigger chain: order changes appear in audit_books', (int)$db->query("SELECT COUNT(*) FROM audit_books WHERE book_id='b-qa2' AND action='UPDATE'")->fetchColumn() >= 3);
+        t('state: a user gets listings, orders and sales together', (function () {
+            $state = echoo_build_state(['role' => 'user'] + echoo_find_user_by_id('u-qa'));
+            return ($state['sales']['count'] ?? 0) === 1 && in_array('book.save', $state['allowedActions'], true) && in_array('order.create', $state['allowedActions'], true);
+        })());
         t('sp_user_orders returns the seller\'s sale with my_role', (echoo_call('sp_user_orders', ['u-qa'])[0]['my_role'] ?? '') === 'seller');
         $db->prepare('CALL sp_seller_revenue(:id, @s, @r)')->execute(['id' => 'u-qa']);
         $rev = $db->query('SELECT @s AS s, @r AS r')->fetch();

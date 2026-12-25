@@ -57,7 +57,7 @@
       "id": "u-arta",
       "name": "Arta Kola",
       "email": "arta@student.echoo",
-      "role": "seller",
+      "role": "user",
       "university": "University of Tirana",
       "faculty": "Faculty of Natural Sciences",
       "program": "Computer Science",
@@ -70,7 +70,7 @@
       "id": "u-leon",
       "name": "Leon Hoxha",
       "email": "leon@student.echoo",
-      "role": "buyer",
+      "role": "user",
       "university": "Polytechnic University of Tirana",
       "faculty": "Faculty of Information Technology",
       "program": "Software Engineering",
@@ -78,6 +78,19 @@
       "bio": "Always on the lookout for a good read and a better price.",
       "initials": "LH",
       "color": "blue"
+    },
+    {
+      "id": "u-dion",
+      "name": "Dion Krasniqi",
+      "email": "dion@student.echoo",
+      "role": "user",
+      "university": "University of Tirana",
+      "faculty": "Faculty of Economics",
+      "program": "Business Administration",
+      "joined": "2025-09-20",
+      "bio": "Looking for good deals on economics and business books.",
+      "initials": "DK",
+      "color": "sand"
     },
     {
       "id": "u-admin",

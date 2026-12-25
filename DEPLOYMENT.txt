@@ -74,7 +74,7 @@ STEPS THAT WERE DONE
 
 9. Tested it
    - https://echo-uni.com/api/health.php answers "status":"ok".
-   - The home page, the demo buyer login and "My orders" work.
+   - The home page, the demo logins (User 1, 2, 3) and "My orders" work.
    - Private files such as backend/config.php answer 403.
 
 
@@ -109,6 +109,9 @@ Good to know:
   - Only code is updated. The live database is never replaced. If you change
     the tables, procedures or triggers in backend/sql, make that change on
     the live database separately.
+  - To bring the live accounts up to date (buyer / seller accounts become
+    user accounts, missing demo users are added; safe to run again):
+        runuser -u www-data -- php /var/www/echoo/backend/install.php --upgrade
   - deploy/server-update.sh and deploy/server-receive.sh run from installed
     copies in /usr/local/sbin. After changing them, copy them there again.
   - deploy\update-live.bat is the manual backup way. It sends the code from

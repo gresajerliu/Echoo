@@ -26,7 +26,7 @@
 declare(strict_types=1);
 if (!defined('ECHOO_PAGE')) { http_response_code(404); exit; }
 
-$assetVersion = $assetVersion ?? '20261230';
+$assetVersion = $assetVersion ?? '20261231';
 $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR;
 ?>
   <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>

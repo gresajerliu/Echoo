@@ -20,7 +20,7 @@
  * =====================================================================
  */
 
-import { t } from './i18n.js?v=20261230';
+import { t } from './i18n.js?v=20261231';
 
 const ENDPOINT = 'api/index.php';
 let csrfToken = '';

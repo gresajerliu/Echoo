@@ -69,16 +69,14 @@ try {
         if ($user === null) {
             throw new EchooHttpException(401, 'Log in to continue.');
         }
-        throw new EchooHttpException(403, $route['audience'] === 'seller'
-            ? 'Switch to a seller account to manage listings.'
-            : 'You do not have permission to do that.');
+        throw new EchooHttpException(403, 'You do not have permission to do that.');
     }
 
     // 6. Do the work.
     $handler = (string)$route['handler'];
     $result = $handler($input, $user);
 
-    // 7. Answer. Login/logout/role changes alter the user, so reload it.
+    // 7. Answer. Login and logout change the user, so reload it.
     $payload = ['ok' => true];
     if (isset($result['message'])) {
         $payload['message'] = $result['message'];

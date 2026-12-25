@@ -6,6 +6,8 @@ It runs on a **real PHP + MySQL backend**. Accounts, listings, photos, favorites
 
 > **The chat was removed.** There are no messages between buyers and sellers any more. The `messages` table is dropped by the installer (`DROP TABLE IF EXISTS messages` in `01-schema.sql`), the `message.send` action is gone (the API answers 404), and the chat pages, styles and seed data were deleted. Buyers and sellers now meet through **orders**: the seller sees the buyer's contact details only after an order is placed.
 
+> **One account for buying and selling.** There are no separate buyer and seller accounts. Every user can buy a book, and sell it again when the course is over, from one dashboard (`#/dashboard`). The only other account type is the admin. New accounts are always user accounts: a role sent by the browser is ignored, and no action can change a role. "Buyer" and "seller" below mean the two sides of one order.
+
 ## Run it on XAMPP
 
 1. Put the project folder at `C:\xampp\htdocs\Echoo`.
@@ -15,7 +17,7 @@ It runs on a **real PHP + MySQL backend**. Accounts, listings, photos, favorites
    - run `C:\xampp\php\php.exe C:\xampp\htdocs\Echoo\backend\install.php`
 4. Open **http://localhost/Echoo/**
 
-The installer creates the `echoo` database, its tables, stored procedures and triggers, loads the demo catalog, and creates the private encryption key. Running it again is safe; it never deletes your data (the only thing it drops is the old chat table). To start over with fresh demo data: `php backend\install.php --reset`.
+The installer creates the `echoo` database, its tables, stored procedures and triggers, loads the demo catalog, and creates the private encryption key. In a database from an older version it also turns the separate buyer and seller accounts into user accounts and adds missing demo users (`install.php --upgrade` does only that). Running it again is safe; it never deletes your data (the only thing it drops is the old chat table). To start over with fresh demo data: `php backend\install.php --reset`.
 
 If MySQL has a password on your machine, create `backend/config.local.php`:
 
@@ -31,8 +33,9 @@ Use the demo buttons on **Log in**, or the following accounts. Each one has the 
 
 | Role | Email |
 |---|---|
-| Buyer | `leon@student.echoo` |
-| Seller | `arta@student.echoo` |
+| User 1 | `leon@student.echoo` |
+| User 2 | `arta@student.echoo` |
+| User 3 | `dion@student.echoo` |
 | Admin | `admin@echoo.test` |
 
 ## Look and feel: the café library
@@ -106,7 +109,7 @@ After paying, the buyer sees a confirmation page with the receipt. **My orders**
 Echoo has two admin views. Log in with the Admin demo account (`admin@echoo.test` / `echoo123`) to use either.
 
 - **`#/admin`:** the quick JavaScript dashboard for everyday moderation.
-- **`admin.php`:** the full admin page, written in plain PHP with HTML forms. The admin check runs before any HTML is sent: visitors are redirected to the login page, and buyers and sellers get a 403. Every form carries a CSRF token, and after each change the page redirects, so a refresh can't send the form twice.
+- **`admin.php`:** the full admin page, written in plain PHP with HTML forms. The admin check runs before any HTML is sent: visitors are redirected to the login page, and students get a 403. Every form carries a CSRF token, and after each change the page redirects, so a refresh can't send the form twice.
 
 `admin.php` has seven tabs:
 
@@ -122,7 +125,7 @@ Echoo has two admin views. Log in with the Admin demo account (`admin@echoo.test
 
 It also has a side menu built from an array, with `aria-current`, a breadcrumb, and the language/theme switch (Java 11).
 
-### Universities: the admin's list, fed by the sellers
+### Universities: the admin's list, fed by the students
 
 - The book, sign-up and profile forms suggest universities from the list as you type (`<datalist>`), so most students pick an existing name.
 - A seller can still type a university that isn't on the list. Saving the book adds it automatically: the triggers `trg_books_ai_university` / `trg_books_au_university` insert it with `reviewed = 0`, and it shows up in admin → Universities as **To check**.
@@ -137,7 +140,7 @@ It also has a side menu built from an array, with `aria-current`, a breadcrumb, 
 - **middle:** the classes or subjects for the selected option, and what each condition means;
 - **right:** a real featured book.
 
-Pointing at an option switches the content. The Explore page title names the active filter ("Books in *Good* condition"), and each filter has a removable chip. The account menu, the mobile ☰ menu and the dashboard side menus are built by PHP from `echoo_site_menu($role)` in `backend/lib/menu.php`, so each role sees only its own links (everyone logged in: Dashboard, Favorites, My orders, My profile; sellers also: My listings, Add a book; admins also: Admin console).
+Pointing at an option switches the content. The Explore page title names the active filter ("Books in *Good* condition"), and each filter has a removable chip. The account menu, the mobile ☰ menu and the dashboard side menus are built by PHP from `echoo_site_menu($role)` in `backend/lib/menu.php`, so each role sees only its own links (everyone logged in: Dashboard, Favorites, My orders, My profile; users also: Explore books, My listings, Add a book; admins also: Admin console).
 
 ## Responsiveness and motion
 
@@ -174,7 +177,7 @@ views.js redraws the page from the new state (in the chosen language)
 | **Java 8** | Sessions, SQL injection | Server-side login, 30-minute idle timeout, role re-checked on every request, CSRF token on every POST. Every query is prepared; the `LIKE` search escapes `%` and `_` | `backend/lib/auth.php`, `backend/lib/db.php`, `api/index.php` |
 | **Java 9** | Filters, advanced filters | Every form and every Explore filter is checked with `filter_var` / `filter_var_array`. Advanced filters: `FILTER_CALLBACK` for the **Luhn card check**, `FILTER_VALIDATE_REGEXP` for expiry, code, postcode and pickup point, whitelists for statuses, language and theme | `backend/lib/validate.php` |
 | **Java 10** | Errors and exceptions | Custom exceptions carry their status code: `EchooHttpException` (404 not found, 409 already sold…), `EchooValidationException` 422 with field messages, **`EchooPaymentException` 402** with the decline reason. Warnings become exceptions. The private log records metadata only, never card data | `backend/lib/errors.php`, `api/index.php`, `backend/storage/logs/echoo.log` |
-| **Java 11** | Dynamic menus and navigation | Header, account, mobile and dashboard menus come from `echoo_site_menu($role)`, translated, with live counts (open orders). One list of actions with an audience (public, auth, seller, admin) drives both permissions and `state.allowedActions` | `backend/lib/menu.php`, `backend/routes.php`, `admin.php` |
+| **Java 11** | Dynamic menus and navigation | Header, account, mobile and dashboard menus come from `echoo_site_menu($role)`, translated, with live counts (open orders). One list of actions with an audience (public, auth, user, admin) drives both permissions and `state.allowedActions` | `backend/lib/menu.php`, `backend/routes.php`, `admin.php` |
 | *Extra* | Testing, HTTP status codes, hosting | Health check, security headers, `.htaccess` protection, release checklist, CLI and HTTP tests | `api/health.php`, `.htaccess`, `backend/tests/*` |
 
 ## Files
@@ -223,8 +226,8 @@ C:\xampp\php\php.exe backend\tests\qa.php
 C:\xampp\php\php.exe backend\tests\http-test.php http://localhost/Echoo/
 ```
 
-- **`qa.php` (118 checks):** validation (including the checkout, Luhn, expiry and card codes), demo payments (approved, declined, brand + last 4 only), translations and Albanian formatting, menus, routes (chat gone), files and PDF receipts (a valid PDF whose byte-offset table points at every object, English and Albanian, the full card number never appears), the cookie-banner answer, the university list (the trigger adds a typed university for review, no duplicates in another case, Keep, merge, removal refused while books use it), encryption and a tamper test. It also tests the MySQL search, the stored procedures, the order triggers (reserve, cancel, sell), the admin overview and SQL injection. The database part runs inside a transaction that is rolled back, so your data is untouched.
-- **`http-test.php` (31 checks):** the live site's status codes 200, 303, 401, 402, 403, 404, 405, 409 and 422. It includes the declined card, a mistyped card, buying your own book, the cookie banner (no preference cookies before consent, cookies after "Accept", deleted again with "Only essentials") private receipts, and a buyer trying to add a university (403). It never creates an order.
+- **`qa.php` (122 checks):** validation (including the checkout, Luhn, expiry and card codes), demo payments (approved, declined, brand + last 4 only), translations and Albanian formatting, menus, routes (chat gone), files and PDF receipts (a valid PDF whose byte-offset table points at every object, English and Albanian, the full card number never appears), the cookie-banner answer, the university list (the trigger adds a typed university for review, no duplicates in another case, Keep, merge, removal refused while books use it), encryption and a tamper test. It also tests the MySQL search, the stored procedures, the order triggers (reserve, cancel, sell), the admin overview and SQL injection. The database part runs inside a transaction that is rolled back, so your data is untouched.
+- **`http-test.php` (35 checks):** the live site's status codes 200, 303, 401, 402, 403, 404, 405, 409 and 422. It includes the declined card, a mistyped card, buying your own book, the cookie banner (no preference cookies before consent, cookies after "Accept", deleted again with "Only essentials") private receipts, a student trying to add a university (403), and role switching being gone (404). It never creates an order.
 
 ## Troubleshooting
 

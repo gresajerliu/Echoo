@@ -37,12 +37,14 @@ CREATE TABLE IF NOT EXISTS categories (
 
 -- Students and admins. password_hash comes from PHP password_hash()
 -- (Java 8) — the plain password is never stored anywhere.
+-- role: every user can buy AND sell; only admins are different.
+-- (install.php --upgrade converts the older buyer / seller accounts.)
 CREATE TABLE IF NOT EXISTS users (
   id            VARCHAR(40)  NOT NULL PRIMARY KEY,
   name          VARCHAR(100) NOT NULL,
   email         VARCHAR(150) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
-  role          ENUM('buyer','seller','admin') NOT NULL DEFAULT 'buyer',
+  role          ENUM('user','admin') NOT NULL DEFAULT 'user',
   university    VARCHAR(150) NOT NULL DEFAULT '',
   faculty       VARCHAR(150) NOT NULL DEFAULT '',
   program       VARCHAR(150) NOT NULL DEFAULT '',

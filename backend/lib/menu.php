@@ -26,9 +26,9 @@
 declare(strict_types=1);
 
 /**
- * $role is null for a visitor, otherwise 'buyer' | 'seller' | 'admin'.
- * Admins may do everything a seller can (moderation of any listing is
- * done through the separate admin.* actions).
+ * $role is null for a visitor, otherwise 'user' | 'admin' (echoo_role()).
+ * Every user can buy and sell. Admins don't sell; they moderate any
+ * listing through the separate admin.* actions.
  */
 function echoo_role_allows(?string $role, string $audience): bool
 {
@@ -36,8 +36,7 @@ function echoo_role_allows(?string $role, string $audience): bool
         'public' => true,
         'guest'  => $role === null,          // only visitors (Log in, Create account)
         'auth'   => $role !== null,
-        'buyer'  => $role === 'buyer',
-        'seller' => $role === 'seller',
+        'user'   => $role === 'user',        // buys AND sells
         'admin'  => $role === 'admin',
         default  => false, // unknown audience → deny (fail closed)
     };
@@ -77,33 +76,26 @@ function echoo_menu_groups(array $routes, ?string $role): array
  */
 function echoo_site_menu(?string $role): array
 {
-    $dashboard = match ($role) {
-        'admin'  => '#/admin',
-        'seller' => '#/seller',
-        default  => '#/buyer',
-    };
+    $dashboard = $role === 'admin' ? '#/admin' : '#/dashboard';
     $items = [
         // id            label               route                      icon                    audience  groups
         ['dashboard',    'Dashboard',        $dashboard,                'bi-grid',              'auth',   ['sidebar', 'account', 'mobile']],
-        ['explore',      'Explore books',    '#/explore',               'bi-search',            'buyer',  ['sidebar']],
+        ['explore',      'Explore books',    '#/explore',               'bi-search',            'user',   ['sidebar']],
         ['explore-all',  'Explore books',    '#/explore',               'bi-search',            'public', ['mobile']],
         ['subjects',     'Subjects',         '#/categories',            'bi-bookmarks',         'public', ['mobile']],
         ['universities', 'University books', '#/explore?university=1',  'bi-building',          'public', ['mobile']],
-        ['listings',     'My listings',      '#/seller/listings',       'bi-journals',          'seller', ['sidebar', 'account', 'mobile']],
-        ['add',          'Add a book',       '#/seller/add',            'bi-plus-circle',       'seller', ['sidebar']],
+        ['listings',     'My listings',      '#/seller/listings',       'bi-journals',          'user',   ['sidebar', 'account', 'mobile']],
+        ['add',          'Add a book',       '#/seller/add',            'bi-plus-circle',       'user',   ['sidebar', 'mobile']],
         ['favorites',    'Favorites',        '#/favorites',             'bi-bookmark-heart',    'auth',   ['sidebar', 'mobile']],
         ['orders',       'My orders',        '#/orders',                'bi-bag-check',         'auth',   ['sidebar', 'account', 'mobile']],
         ['profile',      'My profile',       '#/profile',               'bi-person',            'auth',   ['sidebar', 'account', 'mobile']],
         ['admin-page',   'Admin console',    'admin.php',               'bi-shield-lock',       'admin',  ['account', 'mobile']],
         ['how',          'How it works',     '#/how-it-works',          'bi-signpost-split',    'public', ['mobile']],
         ['login',        'Log in',           '#/login',                 'bi-box-arrow-in-right','guest',  ['mobile']],
-        ['register',     'Create account',   '#/account-type',          'bi-person-plus',       'guest',  ['mobile']],
+        ['register',     'Create account',   '#/register',              'bi-person-plus',       'guest',  ['mobile']],
     ];
     $menu = [];
     foreach ($items as [$id, $label, $route, $icon, $audience, $groups]) {
-        if ($role === 'seller' && $id === 'favorites') {
-            $groups = ['mobile'];            // sellers keep their sidebar for the shop
-        }
         if (echoo_role_allows($role, $audience)) {
             $menu[] = ['id' => $id, 'label' => echoo_t($label), 'route' => $route, 'icon' => $icon, 'groups' => $groups];
         }

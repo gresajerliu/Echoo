@@ -21,7 +21,7 @@
  *        source of backend/data/seed.json (the installer's demo data).
  * =====================================================================
  */
-import { apiGet } from './api.js?v=20261230';
+import { apiGet } from './api.js?v=20261231';
 
 /** Empty state used for the very first paint, before the server answers. */
 export function emptyState() {

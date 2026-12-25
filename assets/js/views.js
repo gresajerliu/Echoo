@@ -3,7 +3,7 @@
  * ECHOO · assets/js/views.js — the page templates (HTML as text)
  * ---------------------------------------------------------------------
  * WHAT:  One function per page (homeView, exploreView, detailsView,
- *        checkoutView, ordersView, sellerDashboard, adminView…). Each takes
+ *        checkoutView, ordersView, userDashboard, adminView…). Each takes
  *        the state and returns HTML. esc() escapes every value before it
  *        goes into the HTML; t() translates every visible text.
  * WHY:   Keeps "how it looks" separate from "where data comes from".
@@ -18,7 +18,7 @@
  *        i18n.js translates (same dictionary as PHP).
  * =====================================================================
  */
-import { t, plural, getLang, money, dateText, shortDate, monthYear, dateTimeText, weekdayShort } from './i18n.js?v=20261230';
+import { t, plural, getLang, money, dateText, shortDate, monthYear, dateTimeText, weekdayShort } from './i18n.js?v=20261231';
 
 export { money };
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -36,7 +36,8 @@ const menuItems = (state, group) => (state.menu || []).filter(item => item.group
 const menuLink = (item, cls = '', extra = '') => item.route.startsWith('#')
   ? pageLink(item.route, `<i class="bi ${esc(item.icon)}"></i>${esc(item.label)}${extra}`, cls)
   : `<a class="${cls}" href="${esc(item.route)}"><i class="bi ${esc(item.icon)}"></i>${esc(item.label)}${extra}</a>`;
-const dashboardRoute = user => (user.role === 'admin' ? '#/admin' : user.role === 'seller' ? '#/seller' : '#/buyer');
+/** Every user can sell. Visitors see the button too (it asks them to log in); admins only moderate. */
+const canSell = state => !state.currentUserId || person(state, state.currentUserId).role !== 'admin';
 
 /** Orders that still need something to happen (paid but not handed over, or waiting for cash). */
 export const openOrders = state => (state.orders || []).filter(order => order.status === 'Paid' || order.status === 'Pending');
@@ -160,15 +161,15 @@ export function header(state) {
   const user = person(state, state.currentUserId);
   const logged = Boolean(state.currentUserId);
   const open = openOrders(state).length;
-  const mobile = `${menuItems(state, 'mobile').map(item => menuLink(item, item.id === 'register' ? 'mobile-register' : '')).join('')}${logged ? `<button type="button" class="mobile-logout" data-action="logout"><i class="bi bi-box-arrow-right"></i>${t('Log out')}</button>` : ''}${preferenceSwitches('mobile-prefs')}`;
+  const mobile = `${menuItems(state, 'mobile').map(item => menuLink(item, item.id === 'register' ? 'mobile-register' : '')).join('')}${logged ? `<button type="button" class="mobile-logout sign-out-button" data-action="logout"><i class="bi bi-box-arrow-right"></i> ${t('Sign out')}</button>` : ''}${preferenceSwitches('mobile-prefs')}`;
   const account = logged
     ? `<div class="profile-menu-wrap"><button class="profile-menu-trigger" data-action="profile-menu" aria-label="${esc(t('Your account'))}"><span class="avatar avatar-${esc(user.color)}">${esc(user.initials)}</span></button>
         <div class="profile-popover" id="profile-popover"><div class="popover-user"><b>${esc(user.name)}</b><small>${esc(user.university)}</small></div>
-        ${menuItems(state, 'account').map(item => menuLink(item)).join('')}<button data-action="logout"><i class="bi bi-box-arrow-right"></i> ${t('Sign out')}</button></div></div>`
+        ${menuItems(state, 'account').map(item => menuLink(item)).join('')}<button class="sign-out-button" data-action="logout"><i class="bi bi-box-arrow-right"></i> ${t('Sign out')}</button></div></div>`
     : pageLink('#/login', '<i class="bi bi-person"></i>', 'nav-icon-button account-icon');
   const notices = `<div class="notifications-popover" id="notifications-popover"><div class="popover-heading"><b>${t('Notifications')}</b><span class="unread-dot"></span></div>
-    ${logged ? `<button data-action="notice-orders"><i class="bi bi-bag-check"></i><span><b>${t('Your orders')}</b><small>${esc(open ? plural(open, '{n} order needs your attention.', '{n} orders need your attention.') : t('Purchases and sales, all in one place.'))}</small></span><i class="bi bi-arrow-up-right"></i></button>
-    <button data-action="notice-listing"><i class="bi bi-book"></i><span><b>${t('Your bookshelf is waiting')}</b><small>${t('Add another title to your Echoo store.')}</small></span><i class="bi bi-arrow-up-right"></i></button>` : ''}</div>`;
+    ${logged ? `<button data-action="notice-orders"><i class="bi bi-bag-check"></i><span><b>${t('Your orders')}</b><small>${esc(open ? plural(open, '{n} order needs your attention.', '{n} orders need your attention.') : t('Purchases and sales, all in one place.'))}</small></span><i class="bi bi-arrow-up-right"></i></button>` : ''}
+    ${logged && canSell(state) ? `<button data-action="notice-listing"><i class="bi bi-book"></i><span><b>${t('Your bookshelf is waiting')}</b><small>${t('Add another title to your Echoo store.')}</small></span><i class="bi bi-arrow-up-right"></i></button>` : ''}</div>`;
   return `<header class="topbar reference-header">
     <a class="brand reference-brand" href="#/" data-route="#/" aria-label="${esc(t('Echoo home'))}"><span class="brand-crest" aria-hidden="true">E</span><span class="brand-text"><span class="brand-wordmark">Echoo<span>.</span></span></span></a>
     <nav class="desktop-nav reference-nav" aria-label="${esc(t('Main navigation'))}">
@@ -183,7 +184,7 @@ export function header(state) {
       <button class="nav-icon-button notification-trigger" data-action="notifications" aria-label="${esc(t('Notifications'))}"><i class="bi bi-bell"></i>${state.notices?.length || open ? '<i class="notification-dot"></i>' : ''}</button>
       <button class="nav-icon-button bag-button" data-action="bag-open" aria-label="${esc(t('My orders'))}"><i class="bi bi-bag"></i>${open ? `<span class="nav-count">${open}</span>` : ''}</button>
       ${pageLink('#/favorites', '<i class="bi bi-bookmark"></i>', 'nav-icon-button favorite-nav-icon')}
-      <button class="sell-pill" data-action="header-sell">${t('Sell a book')} <i class="bi bi-arrow-right"></i></button>
+      ${canSell(state) ? `<button class="sell-pill" data-action="header-sell">${t('Sell a book')} <i class="bi bi-arrow-right"></i></button>` : ''}
       ${account}
       <button class="mobile-menu-trigger" data-action="mobile-menu" aria-expanded="false" aria-label="${esc(t('Open navigation'))}"><i class="bi bi-list"></i></button>
     </div>
@@ -565,7 +566,7 @@ function orderActions(order) {
 
 export function orderView(state, user, orderId, justPlaced = false) {
   const order = (state.orders || []).find(o => o.id === orderId);
-  if (!order) return dashShell(state, user, 'orders', emptyState('bi-bag-x', t('That order no longer exists.'), '', buttonRoute('#/orders', t('See all my orders'))), user.role === 'seller' ? 'seller-dashboard' : 'buyer-dashboard');
+  if (!order) return dashShell(state, user, 'orders', emptyState('bi-bag-x', t('That order no longer exists.'), '', buttonRoute('#/orders', t('See all my orders'))));
   const book = state.books.find(b => b.id === order.bookId);
   const buyer = person(state, order.buyerId);
   const seller = person(state, order.sellerId);
@@ -611,14 +612,14 @@ export function orderView(state, user, orderId, justPlaced = false) {
     </aside>
   </div>
 </div>`;
-  return dashShell(state, user, 'orders', content, user.role === 'seller' ? 'seller-dashboard' : 'buyer-dashboard');
+  return dashShell(state, user, 'orders', content);
 }
 
 export function ordersView(state, user, tab = '') {
   const orders = state.orders || [];
   const purchases = orders.filter(o => o.role === 'buyer');
   const sales = orders.filter(o => o.role === 'seller');
-  const active = tab === 'sales' || (!tab && user.role === 'seller' && sales.length) ? 'sales' : 'purchases';
+  const active = tab === 'sales' || (!tab && sales.length && !purchases.length) ? 'sales' : 'purchases';
   const shown = active === 'sales' ? sales : purchases;
   const tabs = [['purchases', t('Purchases'), purchases.length], ['sales', t('Sales'), sales.length]];
   const row = order => {
@@ -638,11 +639,11 @@ export function ordersView(state, user, tab = '') {
   <div class="listing-tabs">${tabs.map(([id, label, count]) => `<a class="${active === id ? 'active' : ''}" href="#/orders?tab=${id}" data-route="#/orders?tab=${id}">${label}<span>${count}</span></a>`).join('')}</div>
   ${shown.length ? `<div class="order-list">${shown.map(row).join('')}</div>`
     : emptyState('bi-bag', active === 'sales' ? t('No sales yet.') : t('No purchases yet.'), active === 'sales' ? t('When a student buys one of your books, it shows up here.') : t('Find a book and check out — your receipt will wait for you here.'), active === 'sales' ? buttonRoute('#/seller/add', t('Add a book')) : buttonRoute('#/explore', t('Explore books')))}`;
-  return dashShell(state, user, 'orders', content, user.role === 'seller' ? 'seller-dashboard' : 'buyer-dashboard');
+  return dashShell(state, user, 'orders', content);
 }
 
 /* ---------------------------------------------------------------------
- * Log in / register / account type
+ * Log in / register
  * ------------------------------------------------------------------- */
 
 /**
@@ -652,13 +653,15 @@ export function ordersView(state, user, tab = '') {
  */
 const universityOptions = state => `<datalist id="university-options">${(state.universities || []).map(name => `<option value="${esc(name)}"></option>`).join('')}</datalist>`;
 
-export function authView(state, kind = 'login', role = '') {
+/** The demo buttons on the log-in page: User 1, User 2, User 3 (accounts from backend/data/seed.json). */
+const DEMO_USERS = ['leon@student.echoo', 'arta@student.echoo', 'dion@student.echoo'];
+
+export function authView(state, kind = 'login') {
   const register = kind === 'register';
   const books = ['cover-forest', 'cover-ochre', 'cover-cobalt'].map((color, i) => `<div class="auth-art-book ${color}"><span>ECHOO<br>FIELDNOTES</span><i class="bi bi-book-half"></i><small>VOL. 0${i + 1}</small></div>`).join('');
   const registerFields = `<label>${t('Confirm password')}<input name="confirm" required type="password" minlength="6" autocomplete="new-password" placeholder="${esc(t('Enter your password again'))}"></label>
     <div class="auth-two-fields"><label>${t('University')}<input name="university" required list="university-options" autocomplete="off" placeholder="${esc(t('Your university'))}"></label><label>${t('Faculty')}<input name="faculty" required placeholder="${esc(t('Your faculty'))}"></label></div>${universityOptions(state)}
     <label>${t('Study program')}<input name="program" required placeholder="${esc(t('Your study program'))}"></label>
-    <input type="hidden" name="role" value="${esc(role || 'buyer')}">
     <label class="terms-check"><input name="terms" type="checkbox" required><span>${t('I agree to the <a href="#/about" data-route="#/about">Terms of use</a> and <a href="#/about" data-route="#/about">Privacy policy</a>.')}</span></label>`;
   const loginExtras = `<div class="form-between"><label class="remember-check"><input type="checkbox" name="remember"> ${t('Remember me')}</label>${pageLink('#/forgot-password', t('Forgot password?'))}</div>`;
   return `<main class="auth-page">
@@ -669,46 +672,33 @@ export function authView(state, kind = 'login', role = '') {
   </section>
   <section class="auth-form-side"><div class="auth-form-wrap">
     ${pageLink('#/', `<i class="bi bi-arrow-left"></i> ${t('Back to Echoo')}`, 'auth-back')}
-    <div class="auth-form-heading"><span class="eyebrow">${register ? t('CREATE YOUR STUDENT ACCOUNT') : t('THE NEXT CHAPTER STARTS HERE')}</span><h2>${register ? t('Make room for a new chapter.') : t('Welcome back to your shelf.')}</h2><p>${register ? t('Join students sharing textbooks and good ideas.') : t('Log in to buy books, keep your favorites and follow your orders.')}</p></div>
+    <div class="auth-form-heading"><span class="eyebrow">${register ? t('CREATE YOUR STUDENT ACCOUNT') : t('THE NEXT CHAPTER STARTS HERE')}</span><h2>${register ? t('Make room for a new chapter.') : t('Welcome back to your shelf.')}</h2><p>${register ? t('One account to buy the books you need and sell the ones you have finished.') : t('Log in to buy and sell books, keep your favorites and follow your orders.')}</p></div>
     <form class="auth-form" data-form="${register ? 'register' : 'login'}">
       ${register ? `<label>${t('Full name')}<input name="name" required minlength="2" autocomplete="name" placeholder="${esc(t('e.g. Alex Morgan'))}"></label>` : ''}
-      <label>${t('Email address')}<input name="email" required type="email" autocomplete="email" placeholder="you@university.edu" value="${!register && role === 'admin' ? 'admin@echoo.test' : ''}"></label>
+      <label>${t('Email address')}<input name="email" required type="email" autocomplete="email" placeholder="you@university.edu"></label>
       <label>${t('Password')}<div class="password-field"><input name="password" required type="password" minlength="6" autocomplete="${register ? 'new-password' : 'current-password'}" placeholder="${esc(t('At least 6 characters'))}"><button type="button" data-action="toggle-password" aria-label="${esc(t('Show password'))}"><i class="bi bi-eye"></i></button></div></label>
       ${register ? registerFields : loginExtras}
       <p class="form-error" data-error></p>
       <button class="btn btn-primary-echoo auth-submit" type="submit">${register ? t('Create my account') : t('Log in')} <i class="bi bi-arrow-right"></i></button>
     </form>
-    <div class="auth-switch">${register ? t('Already have an account?') : t('New to Echoo?')} ${pageLink(register ? '#/login' : '#/account-type', register ? t('Log in') : t('Create an account'))}</div>
-    <div class="demo-access"><span>${t('DEMO ACCESS')}</span><button data-action="demo-login" data-role="buyer">${t('Buyer demo')}</button><button data-action="demo-login" data-role="seller">${t('Seller demo')}</button><button data-action="demo-login" data-role="admin">${t('Admin demo')}</button><small>${t('Password:')} <code>echoo123</code></small></div>
+    <div class="auth-switch">${register ? t('Already have an account?') : t('New to Echoo?')} ${pageLink(register ? '#/login' : '#/register', register ? t('Log in') : t('Create an account'))}</div>
+    <div class="demo-access"><span>${t('DEMO ACCESS')}</span>${DEMO_USERS.map((email, i) => `<button data-action="demo-login" data-email="${email}" title="${email}">${t('User {n}', { n: i + 1 })}</button>`).join('')}<button data-action="demo-login" data-email="admin@echoo.test" title="admin@echoo.test">${t('Admin')}</button><small>${t('Password:')} <code>echoo123</code></small></div>
   </div></section>
 </main>`;
 }
 
-export function accountTypeView() {
-  const card = (cls, icon, book, eyebrow, title, text, route, button) => `<article class="type-card ${cls}"><div class="type-card-art"><span class="type-orbit orbit-a"></span><span class="type-orbit orbit-b"></span><i class="bi ${icon}"></i><span class="floating-book">${book}</span></div><div class="type-card-content"><span class="eyebrow">${eyebrow}</span><h2>${title}</h2><p>${text}</p>${buttonRoute(route, `${button} <i class="bi bi-arrow-right"></i>`)}</div></article>`;
-  return `<main class="account-type-page">
-    <div class="account-type-intro"><span class="eyebrow">${t('FIRST, PICK YOUR SIDE OF THE SHELF')}</span><h1>${t('How will you use <em>Echoo?</em>')}</h1><p>${t('Choose the experience that fits your next chapter. You can always change direction later.')}</p></div>
-    <div class="account-type-grid">
-      ${card('buyer-type', 'bi-bag-heart', t('OPEN<br>BOOK'), t('THE CURIOUS READER'), t('I want to buy<br><em>books.</em>'), t('Discover affordable textbooks and find the books you need for your studies.'), '#/register?role=buyer', t('Continue as Buyer'))}
-      ${card('seller-type', 'bi-box-arrow-up-right', t('PASS IT<br>ALONG'), t('THE GENEROUS BOOKWORM'), t('I want to sell<br><em>books.</em>'), t('Give your old textbooks a second life and sell them to students who need them.'), '#/register?role=seller', t('Continue as Seller'))}
-    </div>
-    <p class="account-type-note"><i class="bi bi-info-circle"></i> ${t('Your account can browse books and favorites either way. Selling tools are included when you choose Seller.')}</p>
-    <div class="auth-switch">${t('Already part of Echoo?')} ${pageLink('#/login', t('Log in'))}</div>
-  </main>`;
-}
-
 /* ---------------------------------------------------------------------
- * Dashboards (buyer / seller) — the sidebar comes from state.menu (Java 11)
+ * User dashboard (buying + selling in one place) — the sidebar comes from state.menu (Java 11)
  * ------------------------------------------------------------------- */
 
 function roleSidebar(state, user, active) {
   const open = openOrders(state).length;
   const items = menuItems(state, 'sidebar').map(item => menuLink(item, active === item.id ? 'active' : '', item.id === 'orders' && open ? `<span class="sidebar-count">${open}</span>` : '')).join('');
   return `<aside class="role-sidebar">
-    <div class="sidebar-user"><span class="avatar avatar-${esc(user.color)} avatar-lg">${esc(user.initials)}</span><div><b>${esc(user.name)}</b><small>${user.role === 'seller' ? t('Seller account') : user.role === 'admin' ? t('Admin account') : t('Buyer account')}</small></div></div>
+    <div class="sidebar-user"><span class="avatar avatar-${esc(user.color)} avatar-lg">${esc(user.initials)}</span><div><b>${esc(user.name)}</b><small>${user.role === 'admin' ? t('Admin account') : t('User account')}</small></div></div>
     <span class="sidebar-caption">${t('YOUR ECHOO')}</span>
     <nav aria-label="${esc(t('Your Echoo'))}">${items}</nav>
-    <div class="sidebar-bottom"><div class="sidebar-pass-note"><i class="bi bi-book-half"></i><span>${t('Good books<br>go around.')}</span></div><button data-action="logout"><i class="bi bi-box-arrow-left"></i> ${t('Sign out')}</button></div>
+    <div class="sidebar-bottom"><div class="sidebar-pass-note"><i class="bi bi-book-half"></i><span>${t('Good books<br>go around.')}</span></div><button class="sign-out-button" data-action="logout"><i class="bi bi-box-arrow-left"></i> ${t('Sign out')}</button></div>
   </aside>`;
 }
 
@@ -720,57 +710,47 @@ function dashShell(state, user, active, content, extra = '') {
   return `<main class="dashboard-shell ${extra}">${roleSidebar(state, user, active)}<section class="dashboard-main">${content}</section></main>`;
 }
 
-export function buyerDashboard(state, user) {
+export function userDashboard(state, user) {
+  // Buying
   const favorites = state.favorites[user.id] || [];
   const viewed = state.viewed[user.id] || [];
   const rec = state.books.filter(b => b.status === 'Available' && b.sellerId !== user.id).slice(0, 4);
   const seen = viewed.map(id => state.books.find(b => b.id === id)).filter(Boolean).slice(0, 3);
   const purchases = (state.orders || []).filter(o => o.role === 'buyer');
-  const content = `<div class="dashboard-welcome"><div><span class="eyebrow">${esc(String(state.today || '').toUpperCase())}</span><h1>${t('Welcome back, <em>{name}.</em>', { name: esc(user.name.split(' ')[0]) })}</h1><p>${t('There’s always another good book waiting for you.')}</p></div>
-    <div class="dashboard-welcome-actions">${buttonRoute('#/explore', `${t('Find a book')} <i class="bi bi-arrow-right"></i>`)}<button class="btn btn-outline-echoo" data-action="switch-role" data-role="seller">${t('Try the seller experience')}</button></div></div>
-  <div class="buyer-welcome-card"><div><span class="eyebrow">${t('YOUR NEXT GREAT READ')}</span><h2>${t('Somewhere between<br>the <em>covers.</em>')}</h2><p>${t('Pick up where you left off — or follow a new idea.')}</p>${pageLink('#/explore', `${t('Explore the bookshelf')} <i class="bi bi-arrow-up-right"></i>`)}</div><div class="welcome-mini-books">${rec.slice(0, 3).map(book => pageLink(`#/book/${book.id}`, coverArt(book))).join('')}</div></div>
-  <div class="buyer-quick-stats">
-    ${statCard(t('SAVED BOOKS'), favorites.length, esc(plural(favorites.length, '{n} on your shelf', '{n} on your shelf')), 'bi-bookmark-heart')}
-    ${statCard(t('RECENTLY VIEWED'), viewed.length, esc(plural(viewed.length, '{n} book', '{n} books')), 'bi-clock-history')}
-    ${statCard(t('MY ORDERS'), purchases.length, esc(openOrders(state).filter(o => o.role === 'buyer').length ? plural(openOrders(state).filter(o => o.role === 'buyer').length, '{n} on the way', '{n} on the way') : t('Receipts in one place')), 'bi-bag-check')}
-  </div>
-  <section class="dashboard-section-block">${heading(t('PICKED FOR YOUR NEXT CHAPTER'), t('Recommended for <em>you.</em>'), t('Books students are passing around right now.'), pageLink('#/explore', `${t('See all')} <i class="bi bi-arrow-up-right"></i>`, 'text-link'))}${bookGrid(rec, state, { compact: true })}</section>
-  ${seen.length ? `<section class="dashboard-section-block">${heading(t('YOUR RECENTLY VIEWED'), t('Back on your <em>radar.</em>'), t('Books you have taken a closer look at.'))}${bookGrid(seen, state, { compact: true })}</section>` : ''}
-  <section class="dashboard-section-block buyer-popular-categories">${heading(t('A QUICK LOOK AROUND'), t('Popular <em>subjects.</em>'), t('Jump into the areas students are reading most.'))}<div class="dashboard-popular-links">${state.categories.slice(0, 5).map(category => pageLink(`#/explore?category=${category.id}`, `<i class="bi ${esc(category.icon)}"></i><span>${esc(t(category.name))}</span><i class="bi bi-arrow-up-right"></i>`)).join('')}</div></section>`;
-  return dashShell(state, user, 'dashboard', content, 'buyer-dashboard');
-}
-
-export function sellerDashboard(state, user) {
+  const onTheWay = openOrders(state).filter(o => o.role === 'buyer').length;
+  // Selling
   const own = state.books.filter(b => b.sellerId === user.id);
   const available = own.filter(b => b.status === 'Available');
-  const sold = own.filter(b => b.status === 'Sold');
-  const reserved = own.filter(b => b.status === 'Reserved');
   const sales = (state.orders || []).filter(o => o.role === 'seller');
   const revenue = state.sales?.revenue ?? 0;
   // Sales of the last 7 days, per day (real orders, not sample numbers).
   const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (6 - i)); return d; });
   const perDay = days.map(d => sales.filter(o => o.status !== 'Cancelled' && new Date(o.createdAt).toDateString() === d.toDateString()).length);
   const max = Math.max(1, ...perDay);
-  const content = `<div class="dashboard-welcome"><div><span class="eyebrow">${t('YOUR SHELF, YOUR STORY')}</span><h1>${t('Welcome to your<br><em>Echoo Store.</em>')}</h1><p>${t('A good book deserves another reader. Here’s how your shelf is doing.')}</p></div>
-    <div class="dashboard-welcome-actions"><button class="btn btn-outline-echoo" data-action="switch-role" data-role="buyer">${t('Try the buyer experience')}</button>${buttonRoute('#/seller/add', `<i class="bi bi-plus-lg"></i> ${t('Add a new book')}`)}</div></div>
-  <div class="seller-stat-grid">
+  const content = `<div class="dashboard-welcome"><div><span class="eyebrow">${esc(String(state.today || '').toUpperCase())}</span><h1>${t('Welcome back, <em>{name}.</em>', { name: esc(user.name.split(' ')[0]) })}</h1><p>${t('Buy the books you need, and sell the ones you have finished.')}</p></div>
+    <div class="dashboard-welcome-actions">${buttonRoute('#/explore', `${t('Find a book')} <i class="bi bi-arrow-right"></i>`)}${buttonRoute('#/seller/add', `<i class="bi bi-plus-lg"></i> ${t('Sell a book')}`, 'btn btn-outline-echoo')}</div></div>
+  <div class="buyer-welcome-card"><div><span class="eyebrow">${t('YOUR NEXT GREAT READ')}</span><h2>${t('Somewhere between<br>the <em>covers.</em>')}</h2><p>${t('Pick up where you left off — or follow a new idea.')}</p>${pageLink('#/explore', `${t('Explore the bookshelf')} <i class="bi bi-arrow-up-right"></i>`)}</div><div class="welcome-mini-books">${rec.slice(0, 3).map(book => pageLink(`#/book/${book.id}`, coverArt(book))).join('')}</div></div>
+  <div class="seller-stat-grid user-stats">
+    ${statCard(t('BOOKS BOUGHT'), purchases.length, esc(onTheWay ? plural(onTheWay, '{n} on the way', '{n} on the way') : t('Receipts in one place')), 'bi-bag-check')}
+    ${statCard(t('SAVED BOOKS'), favorites.length, esc(plural(favorites.length, '{n} on your shelf', '{n} on your shelf')), 'bi-bookmark-heart')}
     ${statCard(t('ACTIVE LISTINGS'), available.length, t('Visible to student readers'), 'bi-book')}
-    ${statCard(t('SOLD BOOKS'), sold.length, t('Found a new shelf'), 'bi-check2-circle')}
-    ${statCard(t('RESERVED'), reserved.length, t('Being picked up soon'), 'bi-bookmark-check')}
     ${statCard(t('EARNED ON ECHOO'), money(revenue), esc(plural(state.sales?.count ?? 0, '{n} paid sale', '{n} paid sales')), 'bi-cash-stack')}
   </div>
   <div class="seller-dashboard-grid">
-    <section class="seller-listings-panel">${heading(t('LATEST FROM YOUR SHELF'), t('Recent <em>listings.</em>'), t('Keep your book details up to date.'), pageLink('#/seller/listings', `${t('Manage listings')} <i class="bi bi-arrow-up-right"></i>`, 'text-link'))}
+    <section class="seller-listings-panel">${heading(t('LATEST FROM YOUR SHELF'), t('Books you <em>sell.</em>'), t('Keep your book details up to date.'), pageLink('#/seller/listings', `${t('Manage listings')} <i class="bi bi-arrow-up-right"></i>`, 'text-link'))}
       ${own.length ? `<div class="seller-mini-list">${own.slice(0, 4).map(book => `<article>${pageLink(`#/book/${book.id}`, coverArt(book, 'mini-cover'))}<div>${pageLink(`#/book/${book.id}`, esc(book.title), 'seller-list-title')}<small>${esc(categoryName(state, book.category))} · ${dateText(book.date)}</small><span class="status-chip status-${book.status.toLowerCase()}">${esc(statusText(book.status))}</span></div><b>${money(book.price)}</b>${pageLink(`#/seller/edit/${book.id}`, '<i class="bi bi-pencil"></i>', 'row-edit')}</article>`).join('')}</div>`
-        : emptyState('bi-journal-plus', t('Your Echoo store is waiting.'), '', pageLink('#/seller/add', `${t('Add your first book')} →`))}
+        : emptyState('bi-journal-plus', t('Finished with a book?'), t('Sell it to the next student.'), pageLink('#/seller/add', `${t('Add your first book')} →`))}
     </section>
-    <aside class="seller-quick-panel"><span class="eyebrow">${t('THE LAST SEVEN DAYS')}</span><h3>${t('Your shelf is<br><em>making moves.</em>')}</h3>
+    <aside class="seller-quick-panel"><span class="eyebrow">${t('YOUR SALES · THE LAST SEVEN DAYS')}</span><h3>${t('Your shelf is<br><em>making moves.</em>')}</h3>
       <div class="momentum-chart">${days.map((d, i) => `<div title="${esc(plural(perDay[i], '{n} order', '{n} orders'))}"><span style="height:${Math.max(6, Math.round(perDay[i] / max * 100))}%"></span><small>${esc(weekdayShort(d))}</small></div>`).join('')}</div>
       <p>${esc(plural(perDay.reduce((a, b) => a + b, 0), '{n} order this week.', '{n} orders this week.'))} ${t('Keep sharing what you’ve read.')}</p>${pageLink('#/orders?tab=sales', `${t('See your sales')} <i class="bi bi-arrow-right"></i>`)}</aside>
   </div>
   ${sales.length ? `<section class="seller-sales-preview">${heading(t('BOOKS THAT FOUND A READER'), t('Recent <em>sales.</em>'), '', pageLink('#/orders?tab=sales', `${t('All sales')} <i class="bi bi-arrow-up-right"></i>`, 'text-link'))}
-    <div class="order-list">${sales.slice(0, 3).map(order => `<a class="sale-row" href="#/orders/${esc(order.id)}" data-route="#/orders/${esc(order.id)}"><span class="avatar avatar-${esc(person(state, order.buyerId).color)}">${esc(person(state, order.buyerId).initials)}</span><span><b>${esc((order.contact || {}).name || person(state, order.buyerId).name)}</b><small>${esc(order.title)} · ${esc(shortDate(order.createdAt))}</small></span>${orderStatusChip(order)}<strong>${money(order.total, 2)}</strong><i class="bi bi-arrow-up-right"></i></a>`).join('')}</div></section>` : ''}`;
-  return dashShell(state, user, 'dashboard', content, 'seller-dashboard');
+    <div class="order-list">${sales.slice(0, 3).map(order => `<a class="sale-row" href="#/orders/${esc(order.id)}" data-route="#/orders/${esc(order.id)}"><span class="avatar avatar-${esc(person(state, order.buyerId).color)}">${esc(person(state, order.buyerId).initials)}</span><span><b>${esc((order.contact || {}).name || person(state, order.buyerId).name)}</b><small>${esc(order.title)} · ${esc(shortDate(order.createdAt))}</small></span>${orderStatusChip(order)}<strong>${money(order.total, 2)}</strong><i class="bi bi-arrow-up-right"></i></a>`).join('')}</div></section>` : ''}
+  <section class="dashboard-section-block">${heading(t('PICKED FOR YOUR NEXT CHAPTER'), t('Recommended for <em>you.</em>'), t('Books students are passing around right now.'), pageLink('#/explore', `${t('See all')} <i class="bi bi-arrow-up-right"></i>`, 'text-link'))}${bookGrid(rec, state, { compact: true })}</section>
+  ${seen.length ? `<section class="dashboard-section-block">${heading(t('YOUR RECENTLY VIEWED'), t('Back on your <em>radar.</em>'), t('Books you have taken a closer look at.'))}${bookGrid(seen, state, { compact: true })}</section>` : ''}
+  <section class="dashboard-section-block buyer-popular-categories">${heading(t('A QUICK LOOK AROUND'), t('Popular <em>subjects.</em>'), t('Jump into the areas students are reading most.'))}<div class="dashboard-popular-links">${state.categories.slice(0, 5).map(category => pageLink(`#/explore?category=${category.id}`, `<i class="bi ${esc(category.icon)}"></i><span>${esc(t(category.name))}</span><i class="bi bi-arrow-up-right"></i>`)).join('')}</div></section>`;
+  return dashShell(state, user, 'dashboard', content);
 }
 
 export function listingsView(state, user, filter = 'all') {
@@ -828,7 +808,7 @@ export function addBookView(state, user, book = null) {
 export function favoritesView(state, user) {
   const books = (state.favorites[user.id] || []).map(id => state.books.find(b => b.id === id)).filter(Boolean);
   const content = `<div class="dashboard-welcome compact-welcome"><div><span class="eyebrow">${t('THE BOOKMARKS YOU LEFT BEHIND')}</span><h1>${t('Your saved <em>books.</em>')}</h1><p>${t('A shelf of stories you might want to take home.')}</p></div>${buttonRoute('#/explore', `${t('Explore books')} <i class="bi bi-arrow-up-right"></i>`, 'btn btn-outline-echoo')}</div>${bookGrid(books, state)}`;
-  return dashShell(state, user, 'favorites', content, user.role === 'seller' ? 'seller-dashboard' : 'buyer-dashboard');
+  return dashShell(state, user, 'favorites', content);
 }
 
 /* ---------------------------------------------------------------------
@@ -850,7 +830,7 @@ export function profileView(state, user, viewedId = '') {
   <div class="profile-tabs"><a class="active" href="#profile-books">${own ? t('My books') : esc(t('{name}’s books', { name: profile.name.split(' ')[0] }))} <span>${active.length}</span></a><a href="#profile-about">${t('About')}</a></div>
   <section id="profile-books" class="profile-listings">${active.length ? bookGrid(active, state) : emptyState('bi-book', t('No available listings right now.'))}</section>
   <section class="profile-about" id="profile-about"><span class="eyebrow">${t('A LITTLE ABOUT THE READER')}</span><h2>${t('Learning is a <em>shared story.</em>')}</h2><p>${esc(bio)}</p></section>`;
-  return dashShell(state, user, 'profile', content, user.role === 'seller' ? 'seller-dashboard' : 'buyer-dashboard');
+  return dashShell(state, user, 'profile', content);
 }
 
 export function profileEditView(user, state = {}) {
@@ -888,15 +868,15 @@ export function howView() {
     <section class="page-banner how-banner"><div><span class="eyebrow">${t('THE SHORT VERSION')}</span><h1>${t('Three steps to a<br><em>second chapter.</em>')}</h1><p>${t('Buying and selling a used textbook should feel simple. Here’s how Echoo brings students together.')}</p></div><div class="how-banner-art"><i class="bi bi-book-half"></i><span>${t('ONE MORE<br>READER')}</span><b>❦</b></div></section>
     <section class="how-detail-steps">
       ${step('01', 'bi-search-heart', t('Discover your book'), t('Search by title, course, university, or subject. Find the exact edition you need from students who have used it themselves.'), '#/explore', t('Explore the bookshelf'))}
-      ${step('02', 'bi-credit-card-2-front', t('Check out in a minute'), t('Pay by card, or reserve the book and pay in cash when you meet. You get a receipt either way.'), '#/account-type', t('Create an account'))}
-      ${step('03', 'bi-book-half', t('Give it a new home'), t('Pick it up at a campus pickup point or get it delivered. When you’re done, pass it along.'), '#/account-type', t('Start your next chapter'))}
+      ${step('02', 'bi-credit-card-2-front', t('Check out in a minute'), t('Pay by card, or reserve the book and pay in cash when you meet. You get a receipt either way.'), '#/register', t('Create an account'))}
+      ${step('03', 'bi-book-half', t('Give it a new home'), t('Pick it up at a campus pickup point or get it delivered. When you’re done, pass it along.'), '#/register', t('Start your next chapter'))}
     </section>
     <section class="how-faq"><span class="eyebrow">${t('GOOD QUESTIONS, HONEST ANSWERS')}</span><h2>${t('A few <em>things to know.</em>')}</h2>
       ${faq(t('Does Echoo take a fee when I sell a book?'), t('No commission. Buyers only pay a small delivery fee if they choose delivery. Payments in this demo are simulated — no real money moves.'))}
       ${faq(t('How do I know what condition a book is in?'), t('Each student selects a condition, describes their copy and adds photos. If it isn’t what you expected, the seller can cancel the order and the book goes back on the shelf.'))}
       ${faq(t('Where do students meet to exchange a book?'), t('At checkout you choose a public campus pickup point, like the main library entrance — or delivery to your address.'))}
       ${faq(t('Is my card safe?'), t('Echoo never stores card numbers or security codes — only the card brand and the last 4 digits. Addresses and phone numbers are stored encrypted.'))}
-      ${faq(t('Can I sell a book after I finish my course?'), t('Of course. Create a seller listing, add clear details, and give it a second chapter with another student.'))}
+      ${faq(t('Can I sell a book after I finish my course?'), t('Of course. Every account can buy and sell: press “Sell a book”, add clear details, and give it a second chapter with another student.'))}
     </section>
   </main>`;
 }
@@ -917,7 +897,7 @@ export function adminView(state) {
   return `<main class="admin-shell">
   <aside class="admin-sidebar"><a class="brand" href="#/" data-route="#/"><span class="brand-mark"><i class="bi bi-book-half"></i></span><span>echoo<span class="brand-period">.</span><small>${t('ADMIN CONSOLE')}</small></span></a><span class="sidebar-caption">${t('WORKSPACE')}</span>
     <a class="active" href="#admin-overview"><i class="bi bi-grid"></i> ${t('Overview')}</a><a href="#admin-books"><i class="bi bi-journals"></i> ${t('Book listings')} <span>${books.length}</span></a><a href="#admin-users"><i class="bi bi-people"></i> ${t('Students')} <span>${users.length}</span></a><a href="#admin-categories"><i class="bi bi-bookmarks"></i> ${t('Categories')}</a><a href="#admin-reports"><i class="bi bi-flag"></i> ${t('Reports')} <span>${reports.length}</span></a><a href="admin.php"><i class="bi bi-clock-history"></i> ${t('Full admin page')}</a>
-    <div class="admin-sidebar-bottom">${preferenceSwitches('admin-prefs')}<a href="#/" data-route="#/">← ${t('Back to Echoo')}</a><button data-action="logout"><i class="bi bi-box-arrow-left"></i> ${t('Sign out')}</button></div></aside>
+    <div class="admin-sidebar-bottom">${preferenceSwitches('admin-prefs')}<a href="#/" data-route="#/">← ${t('Back to Echoo')}</a><button class="sign-out-button" data-action="logout"><i class="bi bi-box-arrow-left"></i> ${t('Sign out')}</button></div></aside>
   <section class="admin-main" id="admin-overview">
     <div class="admin-topline"><div><span class="eyebrow">${t('COMMUNITY OPERATIONS')} · ${esc(overview.dateLabel || t('TODAY'))}</span><h1>${t('A clearer view of <em>Echoo.</em>')}</h1></div><span class="admin-identity"><i class="bi bi-shield-check"></i> ${t('ADMIN MODE · LIVE DATA')}</span></div>
     <div class="admin-stat-grid">

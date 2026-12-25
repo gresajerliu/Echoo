@@ -462,7 +462,7 @@ require __DIR__ . '/components/head.php';
           <tr class="<?= (int)$user['active'] === 1 ? '' : 'ap-blocked' ?>">
             <td><span class="ap-avatar ap-avatar-<?= echoo_h($user['color']) ?>"><?= echoo_h($user['initials']) ?></span>
               <b><?= echoo_h($user['name']) ?></b><br><small class="ap-muted"><?= echoo_h($user['email']) ?></small></td>
-            <td><?= echoo_h(mb_convert_case(echoo_t($user['role']), MB_CASE_TITLE)) ?></td>
+            <td><?= echoo_h(mb_convert_case(echoo_t(echoo_role($user['role'])), MB_CASE_TITLE)) ?></td>
             <td><?= echoo_h($user['university'] ?: '—') ?></td>
             <td><?= (int)$user['listings'] ?></td>
             <td class="ap-nowrap"><?= echoo_h(ap_date($user['joined'])) ?></td>

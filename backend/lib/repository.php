@@ -69,7 +69,7 @@ function echoo_user_to_json(array $row, bool $withEmail): array
     $user = [
         'id'         => $row['id'],
         'name'       => $row['name'],
-        'role'       => $row['role'],
+        'role'       => echoo_role($row['role']),
         'university' => $row['university'],
         'faculty'    => $row['faculty'],
         'program'    => $row['program'],
@@ -253,7 +253,7 @@ function echoo_build_state(?array $user): array
         // Purchases and sales of this user only (stored procedure, Java 5).
         $orders = array_map('echoo_order_to_json', echoo_call('sp_user_orders', [$userId]));
 
-        if ($role === 'seller') {
+        if (!$isAdmin) {
             // Two OUT parameters (Java 5): how many books sold, and for how much.
             $db->prepare('CALL sp_seller_revenue(:id, @sales, @revenue)')->execute(['id' => $userId]);
             $row = $db->query('SELECT @sales AS sales, @revenue AS revenue')->fetch();

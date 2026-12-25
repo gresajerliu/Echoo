@@ -12,6 +12,8 @@
  *           details in orders (once, never overwritten).
  *        4. Creates the private storage folders (uploads, logs, keys,
  *           receipts).
+ *        5. Upgrades an older database: buyer / seller accounts become user
+ *           accounts, and missing demo users are added.
  *        Running it again is safe: it never deletes data unless you pass
  *        --reset (CLI only), which drops and rebuilds the demo database.
  * WHY:   Instead of importing five SQL files by hand in phpMyAdmin and
@@ -25,6 +27,7 @@
  *        C:\xampp\php\php.exe C:\Users\Public.ASUS\Echoo\backend\install.php
  *        …or open http://localhost/Echoo/api/install.php (localhost only).
  *        Start over with demo data:   ...\install.php --reset
+ *        Only step 5 (live server):   ...\install.php --upgrade
  * CONNECTS TO: config.php (db, demo_password), lib/db.php, lib/crypto.php,
  *        lib/files.php, api/install.php (web button).
  * =====================================================================
@@ -106,15 +109,54 @@ function echoo_install(bool $reset = false): array
         $log = array_merge($log, echoo_seed($db, (string)$config['demo_password']));
     } else {
         $log[] = "Database already has {$users} users — demo data not loaded again";
+        $log[] = echoo_upgrade_accounts($db, (string)$config['demo_password']);
     }
     return $log;
+}
+
+/**
+ * Brings the accounts of an existing database up to date:
+ *   1. separate 'buyer' / 'seller' accounts become 'user' accounts (the
+ *      ENUM is widened, the rows are changed, then it is narrowed again);
+ *   2. demo users from data/seed.json that don't exist yet are added.
+ * Nothing is deleted, existing accounts keep their name, password and
+ * books, and running it again changes nothing.
+ */
+function echoo_upgrade_accounts(PDO $db, string $demoPassword): string
+{
+    $db->exec("ALTER TABLE users MODIFY role ENUM('buyer','seller','student','user','admin') NOT NULL DEFAULT 'user'");
+    $changed = (int)$db->exec("UPDATE users SET role = 'user' WHERE role IN ('buyer','seller','student')");
+    $db->exec("ALTER TABLE users MODIFY role ENUM('user','admin') NOT NULL DEFAULT 'user'");
+
+    $seed = json_decode((string)file_get_contents(__DIR__ . '/data/seed.json'), true, 32, JSON_THROW_ON_ERROR);
+    $exists = $db->prepare('SELECT COUNT(*) FROM users WHERE id = :id OR email = :email');
+    $added = 0;
+    foreach ($seed['users'] as $u) {
+        $exists->execute(['id' => $u['id'], 'email' => $u['email']]);
+        if ($u['role'] !== 'user' || (int)$exists->fetchColumn() > 0) {
+            continue;                                   // never adds an admin
+        }
+        echoo_insert_seed_user($db, $u, password_hash($demoPassword, PASSWORD_DEFAULT));
+        $added++;
+    }
+    return "Accounts up to date: {$changed} changed to user accounts, {$added} demo user(s) added";
+}
+
+/** One account from data/seed.json (used by the seed and the upgrade). */
+function echoo_insert_seed_user(PDO $db, array $u, string $hash): void
+{
+    $db->prepare(
+        'INSERT INTO users (id, name, email, password_hash, role, university, faculty, program, bio, initials, color, joined)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([$u['id'], $u['name'], $u['email'], $hash, $u['role'], $u['university'],
+        $u['faculty'], $u['program'], $u['bio'], $u['initials'], $u['color'], $u['joined']]);
 }
 
 /** Loads data/seed.json into the empty database inside one transaction. */
 function echoo_seed(PDO $db, string $demoPassword): array
 {
     $seed = json_decode((string)file_get_contents(__DIR__ . '/data/seed.json'), true, 32, JSON_THROW_ON_ERROR);
-    $hash = password_hash($demoPassword, PASSWORD_DEFAULT); // same hash for the 3 demo accounts
+    $hash = password_hash($demoPassword, PASSWORD_DEFAULT); // same hash for every demo account
 
     $db->beginTransaction();
     try {
@@ -123,13 +165,8 @@ function echoo_seed(PDO $db, string $demoPassword): array
             $stmt->execute([$c['id'], $c['name'], $c['icon'], $i + 1]);
         }
 
-        $stmt = $db->prepare(
-            'INSERT INTO users (id, name, email, password_hash, role, university, faculty, program, bio, initials, color, joined)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        );
         foreach ($seed['users'] as $u) {
-            $stmt->execute([$u['id'], $u['name'], $u['email'], $hash, $u['role'], $u['university'],
-                $u['faculty'], $u['program'], $u['bio'], $u['initials'], $u['color'], $u['joined']]);
+            echoo_insert_seed_user($db, $u, $hash);
         }
 
         $stmt = $db->prepare(
@@ -184,7 +221,7 @@ function echoo_seed(PDO $db, string $demoPassword): array
     return [
         sprintf('Loaded demo data: %d subjects, %d students, %d books, %d order(s) (contact details encrypted)',
             count($seed['categories']), count($seed['users']), count($seed['books']), count($seed['orders'] ?? [])),
-        "Demo logins: leon@student.echoo (buyer), arta@student.echoo (seller), admin@echoo.test (admin) — password: {$demoPassword}",
+        "Demo logins: leon@, arta@ and dion@student.echoo (users 1-3), admin@echoo.test (admin) — password: {$demoPassword}",
     ];
 }
 
@@ -192,6 +229,10 @@ function echoo_seed(PDO $db, string $demoPassword): array
 if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     $reset = in_array('--reset', $argv, true);
     try {
+        if (in_array('--upgrade', $argv, true)) {
+            echo '✓ ', echoo_upgrade_accounts(echoo_db(), (string)echoo_config()['demo_password']), PHP_EOL;
+            exit(0);
+        }
         foreach (echoo_install($reset) as $step) {
             echo '✓ ', $step, PHP_EOL;
         }

@@ -24,7 +24,7 @@ declare(strict_types=1);
 if (!defined('ECHOO_PAGE')) { http_response_code(404); exit; } // not a page on its own
 
 $pageTitle = $pageTitle ?? 'Echoo';
-$assetVersion = '20261230'; // bump to make browsers reload the CSS
+$assetVersion = '20261231'; // bump to make browsers reload the CSS
 $pageLang = echoo_lang();
 $pageTheme = echoo_theme(); // light | dark | system (system: the CSS follows the OS)
 ?>

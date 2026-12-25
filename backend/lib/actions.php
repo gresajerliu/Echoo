@@ -129,13 +129,13 @@ function echoo_action_admin_stats(array $in, ?array $user): array
 
 /* ------------------------------- account ------------------------------ */
 
-/** POST auth.login — main.js: login form and the three demo buttons. */
+/** POST auth.login — main.js: login form and the demo buttons. */
 function echoo_action_login(array $in, ?array $user): array
 {
     $data = echoo_validate_login($in);
     $row = echoo_attempt_login($data['email'], $data['password'], $data['remember']);
     $first = explode(' ', (string)$row['name'])[0];
-    return ['message' => echoo_t('Welcome back, {name}.', ['name' => $first]), 'data' => ['role' => $row['role']]];
+    return ['message' => echoo_t('Welcome back, {name}.', ['name' => $first]), 'data' => ['role' => echoo_role($row['role'])]];
 }
 
 /** POST auth.register — main.js: register form. */
@@ -148,12 +148,14 @@ function echoo_action_register(array $in, ?array $user): array
     $id = echoo_new_id('u');
     try {
         $db->prepare(
-            'INSERT INTO users (id, name, email, password_hash, role, university, faculty, program, bio, initials, color, joined)
-             VALUES (:id, :name, :email, :hash, :role, :university, :faculty, :program, :bio, :initials, :color, :joined)'
+            // The role column is left out: its default is the user account,
+            // which can buy and sell. A request can never ask for another role.
+            'INSERT INTO users (id, name, email, password_hash, university, faculty, program, bio, initials, color, joined)
+             VALUES (:id, :name, :email, :hash, :university, :faculty, :program, :bio, :initials, :color, :joined)'
         )->execute([
             'id' => $id, 'name' => $data['name'], 'email' => $data['email'],
             'hash' => echoo_hash_password($data['password']),   // Java 7: only the hash is stored
-            'role' => $data['role'], 'university' => $data['university'],
+            'university' => $data['university'],
             'faculty' => $data['faculty'], 'program' => $data['program'],
             'bio' => echoo_t('New to Echoo and ready for another chapter.'),
             'initials' => echoo_initials($data['name']), 'color' => echoo_color_for($count),
@@ -168,7 +170,7 @@ function echoo_action_register(array $in, ?array $user): array
     }
     echoo_start_user_session($id);
     echoo_issue_remember_token($id);
-    return ['message' => echoo_t($data['role'] === 'seller' ? 'Your seller account is ready.' : 'Your buyer account is ready.'), 'data' => ['role' => $data['role']]];
+    return ['message' => echoo_t('Your account is ready. You can buy and sell books.')];
 }
 
 /** POST auth.logout — main.js: logout(). */
@@ -201,20 +203,6 @@ function echoo_action_profile_save(array $in, ?array $user): array
     ]);
     echoo_delete_upload($oldAvatar);
     return ['message' => echoo_t('Your profile has been updated.')];
-}
-
-/** POST role.switch — main.js: "switch-role" and header "Sell" for buyers. */
-function echoo_action_role_switch(array $in, ?array $user): array
-{
-    $role = echoo_field($in, 'role');
-    if ($user['role'] === 'admin') {
-        throw new EchooHttpException(403, 'Admin accounts keep the admin role.');
-    }
-    if (!in_array($role, ['buyer', 'seller'], true)) {
-        throw new EchooValidationException(['role' => 'Choose buyer or seller.']);
-    }
-    echoo_db()->prepare('UPDATE users SET role = :r WHERE id = :id')->execute(['r' => $role, 'id' => $user['id']]);
-    return ['message' => echoo_t($role === 'seller' ? 'Your account is ready to list a book.' : 'Switched to your buyer experience.')];
 }
 
 /* -------------------------------- buying ------------------------------ */

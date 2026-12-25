@@ -21,11 +21,11 @@
  *        api/health.php (setup check).
  * =====================================================================
  */
-import { emptyState, readInitialState, loadState, replaceState, activeUser } from './store.js?v=20261230';
-import { apiGet, apiPost, ApiError, rememberCsrf } from './api.js?v=20261230';
-import { enhance, cookieRain } from './motion.js?v=20261230';
-import { t, setLanguage, readDictionary, getLang, money } from './i18n.js?v=20261230';
-import { cookieBanner, megaMenu, appShell, homeView, exploreView, categoriesView, detailsView, checkoutView, orderView, ordersView, authView, accountTypeView, buyerDashboard, sellerDashboard, listingsView, addBookView, favoritesView, profileView, profileEditView, aboutView, howView, adminView, esc } from './views.js?v=20261230';
+import { emptyState, readInitialState, loadState, replaceState, activeUser } from './store.js?v=20261231';
+import { apiGet, apiPost, ApiError, rememberCsrf } from './api.js?v=20261231';
+import { enhance, cookieRain } from './motion.js?v=20261231';
+import { t, setLanguage, readDictionary, getLang, money } from './i18n.js?v=20261231';
+import { cookieBanner, megaMenu, appShell, homeView, exploreView, categoriesView, detailsView, checkoutView, orderView, ordersView, authView, userDashboard, listingsView, addBookView, favoritesView, profileView, profileEditView, aboutView, howView, adminView, esc } from './views.js?v=20261231';
 
 const state = emptyState();
 let pendingImage = '';
@@ -206,14 +206,21 @@ const loading = (eyebrow, title) => `<main class="simple-form-page"><div class="
 
 function forgotPasswordView() {
   return `<main class="simple-form-page"><div class="simple-form-head"><a class="back-link" href="#/login" data-route="#/login"><i class="bi bi-arrow-left"></i> ${t('Back to log in')}</a><span class="eyebrow">${t('ACCOUNT SUPPORT')}</span><h1>${t('A little help for your <em>next chapter.</em>')}</h1><p>${t('Password recovery by email is not connected yet. Ask the Echoo admin to help you get back into your account.')}</p></div>
-    <div class="form-panel"><p class="form-note">${t('For demo accounts, use password <b>echoo123</b>. You can also create a new account.')}</p><a class="btn btn-primary-echoo" href="#/account-type" data-route="#/account-type">${t('Create an account')} <i class="bi bi-arrow-right"></i></a></div></main>`;
+    <div class="form-panel"><p class="form-note">${t('For demo accounts, use password <b>echoo123</b>. You can also create a new account.')}</p><a class="btn btn-primary-echoo" href="#/register" data-route="#/register">${t('Create an account')} <i class="bi bi-arrow-right"></i></a></div></main>`;
 }
+
+/** Addresses from when buyers and sellers had separate accounts (old links keep working). */
+const OLD_ROUTES = { '/buyer': '/dashboard', '/buyer/dashboard': '/dashboard', '/seller': '/dashboard', '/seller/dashboard': '/dashboard', '/account-type': '/register' };
 
 function render() {
   clearTimeout(routeTimer);
   if (!ready) { app.innerHTML = loading('ECHOO', t('Opening the <em>bookshelf…</em>')); return; }
   const { path, params } = parsedRoute();
   const user = activeUser(state);
+  const isAdmin = user?.role === 'admin';
+  // Old addresses, a user on #/admin, or an admin on a user page → the right page.
+  const target = OLD_ROUTES[path] || (user && (path === '/admin' || path === '/dashboard' || (isAdmin && path.startsWith('/seller/'))) ? homeFor(user) : path);
+  if (target !== path) { history.replaceState(null, '', `#${target}`); render(); return; }
   const login = () => authView(state, 'login');
   let body = '';
   if (path === '/') body = homeView(state);
@@ -242,25 +249,25 @@ function render() {
   else if (path.startsWith('/checkout/')) body = user ? checkoutView(state, user, decodeURIComponent(path.slice(10))) : login();
   else if (path === '/orders') body = user ? ordersView(state, user, params.get('tab') || '') : login();
   else if (path.startsWith('/orders/')) body = user ? orderView(state, user, decodeURIComponent(path.slice(8)), params.get('new') === '1') : login();
-  else if (path === '/account-type') body = accountTypeView();
   else if (path === '/login') body = login();
-  else if (path === '/register') body = authView(state, 'register', params.get('role') || 'buyer');
+  else if (path === '/register') body = authView(state, 'register');
   else if (path === '/forgot-password') body = forgotPasswordView();
-  else if (path === '/buyer' || path === '/buyer/dashboard') body = user ? (user.role === 'admin' ? adminView(state) : buyerDashboard(state, user)) : login();
-  else if (path === '/seller' || path === '/seller/dashboard') body = user ? (user.role === 'seller' ? sellerDashboard(state, user) : user.role === 'admin' ? adminView(state) : accountTypeView()) : login();
-  else if (path === '/seller/listings') body = user?.role === 'seller' ? listingsView(state, user, params.get('status') || 'all') : user ? accountTypeView() : login();
+  else if (path === '/dashboard') body = user ? userDashboard(state, user) : login();
+  else if (path === '/seller/listings') body = user ? listingsView(state, user, params.get('status') || 'all') : login();
   else if (path === '/seller/add' || path.startsWith('/seller/edit/')) {
     const book = path.startsWith('/seller/edit/') ? state.books.find(item => item.id === decodeURIComponent(path.slice(13))) : null;
     if (book && book.sellerId === user?.id) { pendingImages = book.images || []; pendingImage = book.image || ''; removePendingImage = false; }
     else if (path === '/seller/add') { pendingImages = []; pendingImage = ''; removePendingImage = false; }
-    body = user?.role === 'seller' && (!book || book.sellerId === user.id) ? addBookView(state, user, book) : user ? accountTypeView() : login();
+    // Someone else's book (or one that is gone) → back to your own listings.
+    const mine = path === '/seller/add' || book?.sellerId === user?.id;
+    body = !user ? login() : mine ? addBookView(state, user, book) : listingsView(state, user);
   }
   else if (path === '/favorites' || path === '/buyer/favorites') body = user ? favoritesView(state, user) : login();
   else if (path === '/profile/edit') body = user ? profileEditView(user, state) : login();
   else if (path === '/profile' || path.startsWith('/profile/')) body = user ? profileView(state, user, path.startsWith('/profile/') ? decodeURIComponent(path.slice(9)) : '') : login();
   else if (path === '/about') body = aboutView();
   else if (path === '/how-it-works') body = howView();
-  else if (path === '/admin') body = user?.role === 'admin' ? adminView(state) : user ? buyerDashboard(state, user) : login();
+  else if (path === '/admin') body = user ? adminView(state) : login();
   else body = homeView(state);
 
   app.innerHTML = appShell(state, path, body);
@@ -339,7 +346,7 @@ function titleFor(path) {
   if (path.startsWith('/checkout/')) return t('Checkout');
   if (path.startsWith('/orders/')) return t('Order');
   if (path.startsWith('/book/')) return state.books.find(b => b.id === decodeURIComponent(path.slice(6)))?.title || t('Bookshelf');
-  const titles = { '/explore': 'Explore books', '/categories': 'Categories', '/login': 'Log in', '/register': 'Create account', '/buyer': 'Buyer dashboard', '/seller': 'Seller dashboard', '/seller/listings': 'My listings', '/seller/add': 'Add a book', '/favorites': 'Favorites', '/orders': 'My orders', '/profile': 'My profile', '/admin': 'Admin dashboard', '/about': 'About Echoo', '/how-it-works': 'How it works' };
+  const titles = { '/explore': 'Explore books', '/categories': 'Categories', '/login': 'Log in', '/register': 'Create account', '/dashboard': 'Dashboard', '/seller/listings': 'My listings', '/seller/add': 'Add a book', '/favorites': 'Favorites', '/orders': 'My orders', '/profile': 'My profile', '/admin': 'Admin dashboard', '/about': 'About Echoo', '/how-it-works': 'How it works' };
   return t(titles[path] || 'Bookshelf');
 }
 
@@ -362,7 +369,7 @@ async function login(email, password, remember = true, form = null) {
   return activeUser(state);
 }
 
-function homeFor(user) { return user.role === 'admin' ? '/admin' : user.role === 'seller' ? '/seller' : '/buyer'; }
+function homeFor(user) { return user.role === 'admin' ? '/admin' : '/dashboard'; }
 
 /** After logging in: back to where the visitor was going (only pages of this site). */
 function afterLogin(user) {
@@ -553,13 +560,7 @@ app.addEventListener('click', async event => {
   else if (action === 'mega-pick') pickMegaItem(actionButton);
   else if (action === 'book-open') { const open = actionButton.classList.toggle('is-open'); actionButton.setAttribute('aria-pressed', String(open)); }
   else if (action === 'bag-open' || action === 'notice-orders') go(state.currentUserId ? '/orders' : '/login?next=/orders');
-  else if (action === 'header-sell') {
-    const user = activeUser(state);
-    if (!user) go('/account-type');
-    else if (user.role === 'seller') go('/seller/add');
-    else if (user.role === 'admin') go('/admin');
-    else { const result = await act('role.switch', { role: 'seller' }); if (!result.failed) go('/seller/add'); }
-  }
+  else if (action === 'header-sell') go(state.currentUserId ? '/seller/add' : '/login?next=/seller/add');
   else if (action === 'cookie-settings') { cookieSettingsOpen = true; syncCookieBanner(); document.querySelector('#cookie-banner [data-action="cookies-accept"]')?.focus(); }
   else if (action === 'mobile-menu') { const open = actionButton.getAttribute('aria-expanded') !== 'true'; actionButton.setAttribute('aria-expanded', String(open)); app.querySelector('.mobile-nav-panel')?.classList.toggle('open', open); }
   else if (action === 'profile-menu') { app.querySelector('#profile-popover')?.classList.toggle('open'); app.querySelector('#notifications-popover')?.classList.remove('open'); }
@@ -568,9 +569,7 @@ app.addEventListener('click', async event => {
   else if (action === 'focus-search') { go('/explore'); routeTimer = setTimeout(() => app.querySelector('.explore-search input')?.focus(), 40); }
   else if (action === 'reset-filters') go('/explore');
   else if (action === 'demo-login') {
-    const role = actionButton.dataset.role;
-    const email = role === 'admin' ? 'admin@echoo.test' : role === 'seller' ? 'arta@student.echoo' : 'leon@student.echoo';
-    const user = await login(email, 'echoo123');
+    const user = await login(actionButton.dataset.email, 'echoo123');
     if (user) { toast(t('Welcome, {name}.', { name: user.name.split(' ')[0] })); afterLogin(user); }
   }
   else if (action === 'toggle-password') { const input = actionButton.parentElement.querySelector('input'); input.type = input.type === 'password' ? 'text' : 'password'; actionButton.innerHTML = `<i class="bi ${input.type === 'password' ? 'bi-eye' : 'bi-eye-slash'}"></i>`; }
@@ -581,15 +580,8 @@ app.addEventListener('click', async event => {
     const stage = actionButton.closest('.product-art-stage'); const cover = stage?.querySelector('.book-art>img');
     if (image && cover) { cover.src = image; stage.querySelectorAll('.product-thumbnails button').forEach(button => button.classList.toggle('active', button === actionButton)); }
   }
-  else if (action === 'switch-role') {
-    const role = actionButton.dataset.role;
-    if (['buyer', 'seller'].includes(role)) {
-      const result = await act('role.switch', { role }, { quiet: true });
-      if (!result.failed) { toast(role === 'seller' ? t('Switched to your seller experience.') : t('Switched to your buyer experience.')); go(role === 'seller' ? '/seller' : '/buyer'); }
-    }
-  }
   else if (action === 'delete-book') { const book = state.books.find(item => item.id === id); if (book && confirm(t('Delete “{title}” from your listings?', { title: book.title }))) { const result = await act('book.delete', { id }); if (!result.failed) render(); } }
-  else if (action === 'notice-listing') go(state.currentUserId && activeUser(state).role === 'seller' ? '/seller/add' : '/account-type');
+  else if (action === 'notice-listing') go('/seller/add');
   else if (action === 'toggle-filters') { const sidebar = actionButton.closest('.filter-sidebar'); const open = !sidebar.classList.contains('open'); sidebar.classList.toggle('open', open); actionButton.setAttribute('aria-expanded', String(open)); actionButton.innerHTML = `<i class="bi bi-sliders"></i> ${open ? t('Hide filters') : t('Show filters')}`; }
   else if (action === 'notice-info') app.querySelector('#notifications-popover')?.classList.remove('open');
   else if (action === 'fill-test-card') {
@@ -654,11 +646,11 @@ app.addEventListener('submit', async event => {
     const password = String(data.get('password') || ''), confirmPassword = String(data.get('confirm') || '');
     if (password.length < 6) { error.textContent = t('Choose a password with at least 6 characters.'); return; }
     if (password !== confirmPassword) { error.textContent = t('Those passwords do not match yet.'); return; }
-    const result = await act('auth.register', { name: String(data.get('name') || '').trim(), email: String(data.get('email') || '').trim(), password, confirm: confirmPassword, role: String(data.get('role') || 'buyer'), university: String(data.get('university') || '').trim(), faculty: String(data.get('faculty') || '').trim(), program: String(data.get('program') || '').trim() }, { form });
-    if (!result.failed) { const user = activeUser(state); go(user?.role === 'seller' ? '/seller' : '/buyer'); }
+    const result = await act('auth.register', { name: String(data.get('name') || '').trim(), email: String(data.get('email') || '').trim(), password, confirm: confirmPassword, university: String(data.get('university') || '').trim(), faculty: String(data.get('faculty') || '').trim(), program: String(data.get('program') || '').trim() }, { form });
+    if (!result.failed) go('/dashboard');
   }
   else if (kind === 'book') {
-    const user = activeUser(state); if (!user || user.role !== 'seller') return;
+    const user = activeUser(state); if (!user) return;
     const bookId = form.dataset.id || ''; const old = state.books.find(item => item.id === bookId);
     const payload = { id: bookId };
     for (const key of ['title', 'author', 'isbn', 'category', 'description', 'price', 'originalPrice', 'condition', 'university', 'faculty', 'program', 'course']) payload[key] = String(data.get(key) || '').trim();

@@ -73,7 +73,6 @@ function echoo_validate_register(array $in): array
     $email = echoo_clean_email(echoo_field($in, 'email'));
     $password = is_string($in['password'] ?? null) ? $in['password'] : '';
     $confirm = is_string($in['confirm'] ?? null) ? $in['confirm'] : '';
-    $role = echoo_field($in, 'role');
 
     if (!echoo_valid_person_name($name)) {
         $errors['name'] = 'Please enter your full name (letters only, 2–100 characters).';
@@ -87,15 +86,13 @@ function echoo_validate_register(array $in): array
     } elseif (!hash_equals($password, $confirm)) {
         $errors['confirm'] = 'Those passwords do not match yet.';
     }
-    if (!in_array($role, ['buyer', 'seller'], true)) {
-        $role = 'buyer'; // nobody can register themselves as admin
-    }
     $study = echoo_validate_study_fields($in, false, $errors);
 
     if ($errors) {
         throw new EchooValidationException($errors);
     }
-    return ['name' => $name, 'email' => $email, 'password' => $password, 'role' => $role] + $study;
+    // No role here: every new account is a user (nobody can sign up as admin).
+    return ['name' => $name, 'email' => $email, 'password' => $password] + $study;
 }
 
 /** Login form. Only shape checks — the real check is password_verify. */

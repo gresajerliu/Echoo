@@ -115,6 +115,13 @@ expect('only essentials → language cookie deleted, still Albanian', 1, (int)($
 [$s, $r] = http('POST', $api . 'auth.login', ['email' => 'leon@student.echoo', 'password' => 'echoo123'], ['X-CSRF-Token' => $csrf]);
                                                                  expect('correct login', 200, $s);
 $csrf = (string)($r['state']['csrf'] ?? '');
+$roles = array_column($r['state']['users'] ?? [], 'role', 'id');
+expect('three demo users + admin exist', 4, count(array_intersect_key($roles, array_flip(['u-leon', 'u-arta', 'u-dion', 'u-admin']))));
+expect('demo user logs in as a user', 1, (int)(($r['data']['role'] ?? '') === 'user' && ($roles['u-leon'] ?? '') === 'user'));
+[$s] = http('POST', $api . 'role.switch', ['role' => 'seller'], ['X-CSRF-Token' => $csrf]);
+                                                                 expect('switching roles is gone', 404, $s);
+[$s] = http('POST', $api . 'book.save', ['title' => ''], ['X-CSRF-Token' => $csrf]);
+                                                                 expect('user may sell (empty form → 422, not 403)', 422, $s);
 
 // Checkout — nothing below creates an order: every attempt is refused.
 $books = $r['state']['books'] ?? [];
@@ -133,11 +140,11 @@ if ($own !== null) {
 [$s] = http('GET', $base . 'api/receipt.php?ref=ECH-ZZZZZZZZ');  expect('receipt of an unknown order', 404, $s);
 
 [$s] = http('POST', $api . 'admin.user.delete', ['id' => 'u-arta'], ['X-CSRF-Token' => $csrf]);
-                                                                 expect('buyer → admin action', 403, $s);
+                                                                 expect('student → admin action', 403, $s);
 [$s] = http('POST', $api . 'university.add', ['name' => 'Hacker University'], ['X-CSRF-Token' => $csrf]);
-                                                                 expect('buyer → add a university', 403, $s);
-[$s] = http('GET', $api . 'admin.audit');                       expect('buyer → admin history', 403, $s);
-[$s] = http('GET', $base . 'admin.php');                        expect('buyer → admin.php', 403, $s);
+                                                                 expect('student → add a university', 403, $s);
+[$s] = http('GET', $api . 'admin.audit');                       expect('student → admin history', 403, $s);
+[$s] = http('GET', $base . 'admin.php');                        expect('student → admin.php', 403, $s);
 [$s] = http('POST', $api . 'auth.logout', [], ['X-CSRF-Token' => $csrf]);
                                                                  expect('logout', 200, $s);
 
